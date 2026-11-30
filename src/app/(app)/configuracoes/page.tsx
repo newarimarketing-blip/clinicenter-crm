@@ -1,10 +1,10 @@
 import { getClinicSettings, DOW_SHORT, insuranceToText, scheduleByPeriod, type ProfessionalRow } from "@/lib/clinic-settings";
 import { currentMe, listTeam } from "@/lib/roles";
-import { calendarId } from "@/lib/agenda";
+import { calendarId, serviceAccountEmail } from "@/lib/agenda";
 import { Tabs } from "@/components/Tabs";
 import { WhatsAppConnect } from "@/components/WhatsAppConnect";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
-import { createCalendarFor, createProfessional, deleteProfessional, deleteService, restoreDefaults, saveInsurance, saveService, updateProfessional } from "@/app/actions";
+import { createCalendarFor, linkCalendarFor, createProfessional, deleteProfessional, deleteService, restoreDefaults, saveInsurance, saveService, updateProfessional } from "@/app/actions";
 import { createTeamUser, deleteTeamUser, updateTeamUser } from "@/app/team-actions";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,7 @@ const OK: Record<string, string> = {
   "prof-removido": "Especialista removido da lista.",
   "prof-novo": "Especialista cadastrado. A Marcelia já pode oferecer horários dele.",
   "agenda-criada": "Agenda criada no Google Calendar e compartilhada com a equipe.",
+  "agenda-vinculada": "Agenda vinculada. A Marcelia já enxerga e marca nessa agenda do Google.",
   servico: "Serviço salvo. A Marcelia já usa o novo valor.",
   "servico-novo": "Serviço cadastrado.",
   "servico-removido": "Serviço removido.",
@@ -65,6 +66,13 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
   const edit = me.role === "gestor";
   const tablesOk = cfg.tables.professionals && cfg.tables.services;
   const lock = !edit || !tablesOk;
+  const saEmail = serviceAccountEmail();
+  const LinkHelp = () => (
+    <p className="text-xs text-muted">
+      No Google Agenda da clínica: crie a agenda (Outras agendas → + → Criar nova agenda), abra Configurações e compartilhamento, em “Compartilhar com pessoas específicas” adicione{" "}
+      <code className="select-all rounded bg-slate-100 px-1 py-0.5 text-[11px] text-ink">{saEmail ?? "o e-mail da conta do sistema"}</code> com a permissão “Fazer alterações nos eventos” e copie o “ID da agenda” em Integrar agenda.
+    </p>
+  );
 
   return (
     <div className="space-y-8">
@@ -113,7 +121,14 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
               </div>
               <label className="block text-xs text-muted">Orientações para a Marcelia (opcional)<textarea name="guidance" rows={3} placeholder="O que ela pode explicar: quem atende, o que a consulta trata, preparo, documentos, idade, regras…" disabled={lock} className={`${input} mt-1`} /></label>
               <ScheduleFields disabled={lock} />
-              <p className="text-xs text-muted">A agenda nova é criada na conta do sistema e compartilhada (como proprietária) com clinicenter.mkt@gmail.com e newarimarketing@gmail.com. O Google envia um convite por e-mail para aceitar.</p>
+              <p className="text-xs text-muted">A agenda nova é criada na conta do sistema e compartilhada (como proprietária) com clinicenter.mkt@gmail.com e newarimarketing@gmail.com. O Google envia um convite por e-mail para aceitar. Se o Google recusar a criação, o especialista é cadastrado mesmo assim e você vincula a agenda depois.</p>
+              <details className="rounded-lg border border-line bg-bg/60 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-brand">Já tem uma agenda no Google para este especialista? Vincular em vez de criar</summary>
+                <div className="mt-2 space-y-2">
+                  <label className="block text-xs text-muted">ID da agenda existente (opcional)<input name="calendarId" placeholder="xxxxxxxx@group.calendar.google.com" disabled={lock} className={`${input} mt-1`} /></label>
+                  <LinkHelp />
+                </div>
+              </details>
               <button className="btn btn-primary" disabled={lock}>Cadastrar especialista</button>
             </form>
           </details>
@@ -140,6 +155,16 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
                 </div>
                 <label className="block text-xs text-muted">Orientações para a Marcelia<textarea name="guidance" rows={3} defaultValue={p.guidance ?? ""} placeholder="O que ela pode explicar: o que a consulta trata, preparo, documentos, regras…" disabled={lock} className={`${input} mt-1`} /></label>
                 <ScheduleFields p={p} disabled={lock} />
+                {edit && !hasCal && (
+                  <div className="space-y-2 rounded-lg border border-warn/30 bg-warn-soft/40 p-3">
+                    <p className="text-xs font-medium text-warn">Sem agenda Google, a Marcelia não consegue conferir nem marcar horários deste especialista.</p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="block min-w-0 flex-1 text-xs text-muted">ID de uma agenda existente<input name="calendarId" placeholder="xxxxxxxx@group.calendar.google.com" disabled={lock} className={`${input} mt-1`} /></label>
+                      <button formAction={linkCalendarFor} className="btn" disabled={lock}>Vincular agenda</button>
+                    </div>
+                    <LinkHelp />
+                  </div>
+                )}
                 {edit && (
                   <div className="flex flex-wrap gap-2">
                     <button className="btn btn-primary" disabled={lock}>Salvar</button>

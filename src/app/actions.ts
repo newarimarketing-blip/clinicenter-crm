@@ -8,7 +8,7 @@ import { runLearning } from "@/lib/learn";
 import { generateWeeklyReport } from "@/lib/report";
 import { admin } from "@/lib/supabase-admin";
 import { DOW_SHORT, getClinicSettings, invalidateClinicSettings, parseInsurance, parseWindows, slugKey } from "@/lib/clinic-settings";
-import { createProfessionalCalendar } from "@/lib/agenda";
+import { calendarErrorText, checkCalendarAccess, createProfessionalCalendar, serviceAccountEmail } from "@/lib/agenda";
 import { currentMe } from "@/lib/roles";
 import { CLINIC, type Stage } from "@/lib/clinic-config";
 
@@ -211,13 +211,23 @@ export async function createProfessional(formData: FormData) {
 
   let calendar_id: string | null = null;
   let aviso = "";
-  if (formData.get("criarAgenda") === "on") {
+  const existing = String(formData.get("calendarId") ?? "").trim();
+  if (existing) {
+    // agenda já criada no Google da clínica e compartilhada com a conta do sistema
+    try {
+      await checkCalendarAccess(existing);
+      calendar_id = existing;
+    } catch (e) {
+      return err(`Não consegui usar a agenda informada: ${calendarErrorText(e)}. Compartilhe-a com ${serviceAccountEmail() ?? "a conta do sistema"} com a permissão "Fazer alterações nos eventos" e tente de novo.`);
+    }
+  } else if (formData.get("criarAgenda") === "on") {
     try {
       const cal = await createProfessionalCalendar(name, shareEmails());
       calendar_id = cal.id;
       aviso = cal.warning ?? "";
     } catch (e) {
-      return err(`Não consegui criar a agenda no Google Calendar (${String(e).slice(0, 160)}). Nada foi cadastrado; tente de novo ou desmarque "Criar agenda".`);
+      // não trava o cadastro: o especialista entra sem agenda e a equipe vincula depois
+      aviso = `Especialista cadastrado, mas sem agenda Google: ${calendarErrorText(e)}. Tente "Criar agenda no Google" mais tarde ou vincule uma agenda que você criar no Google Agenda.`;
     }
   }
   const { error } = await admin().from("professionals").insert({ key, name, specialty, slot_min: slotMin, particular_only: formData.get("particularOnly") === "on", schedule, calendar_id, guidance: guidanceOf(formData) });
@@ -275,16 +285,37 @@ export async function createCalendarFor(formData: FormData) {
   const key = String(formData.get("key") ?? "");
   const p = (await getClinicSettings()).professionalsAll.find((x) => x.key === key);
   if (!p) return err("Profissional desconhecido.");
+  let cal: Awaited<ReturnType<typeof createProfessionalCalendar>>;
   try {
-    const cal = await createProfessionalCalendar(p.name, shareEmails());
-    const { error } = await admin().from("professionals").update({ calendar_id: cal.id }).eq("key", key);
-    if (error) return err(error.message);
-    invalidateClinicSettings();
-    revalidatePath("/configuracoes");
-    return back(`ok=agenda-criada${cal.warning ? "&aviso=" + encodeURIComponent(cal.warning) : ""}`);
+    cal = await createProfessionalCalendar(p.name, shareEmails());
   } catch (e) {
-    return err(`Não consegui criar a agenda: ${String(e).slice(0, 160)}`);
+    return err(`Não consegui criar a agenda: ${calendarErrorText(e)}. Você pode criar a agenda no Google Agenda da clínica e vinculá-la aqui.`);
   }
+  const { error } = await admin().from("professionals").update({ calendar_id: cal.id }).eq("key", key);
+  if (error) return err(error.message);
+  invalidateClinicSettings();
+  revalidatePath("/configuracoes");
+  return back(`ok=agenda-criada${cal.warning ? "&aviso=" + encodeURIComponent(cal.warning) : ""}`);
+}
+
+/** Liga a um profissional uma agenda que já existe no Google (compartilhada com a conta do sistema). */
+export async function linkCalendarFor(formData: FormData) {
+  await gestorOnly();
+  const key = String(formData.get("key") ?? "");
+  const id = String(formData.get("calendarId") ?? "").trim();
+  if (!key) return err("Profissional desconhecido.");
+  if (!id || id.length > 200) return err("Cole o ID da agenda (Google Agenda → Configurações da agenda → Integrar agenda → ID da agenda).");
+  try {
+    await checkCalendarAccess(id);
+  } catch (e) {
+    return err(`Não consegui usar essa agenda: ${calendarErrorText(e)}. Compartilhe-a com ${serviceAccountEmail() ?? "a conta do sistema"} com a permissão "Fazer alterações nos eventos" e tente de novo.`);
+  }
+  const { error } = await admin().from("professionals").update({ calendar_id: id }).eq("key", key);
+  if (error) return err(error.message);
+  invalidateClinicSettings();
+  revalidatePath("/configuracoes");
+  revalidatePath("/agenda");
+  return back("ok=agenda-vinculada");
 }
 
 /** Cadastra ou edita um serviço (nome, valor, especialidade, profissional). */
