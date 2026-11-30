@@ -240,7 +240,7 @@ export async function createProfessional(formData: FormData) {
   invalidateClinicSettings();
   revalidatePath("/configuracoes");
   revalidatePath("/agenda");
-  return back(`ok=prof-novo${aviso ? "&aviso=" + encodeURIComponent(aviso) : ""}`);
+  return back(`ok=prof-novo&nome=${encodeURIComponent(name)}&prof=${key}&agenda=${calendar_id ? 1 : 0}${aviso ? "&aviso=" + encodeURIComponent(aviso) : ""}`);
 }
 
 /** Edita nome, especialidade, duração, grade e situação (ativo) de um especialista. */

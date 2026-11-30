@@ -5,6 +5,8 @@ import { Tabs } from "@/components/Tabs";
 import { WhatsAppConnect } from "@/components/WhatsAppConnect";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SavingOverlay } from "@/components/SavingOverlay";
+import { DoneDialog } from "@/components/DoneDialog";
 import { createCalendarFor, linkCalendarFor, createProfessional, deleteProfessional, deleteService, restoreDefaults, saveInsurance, saveService, updateProfessional } from "@/app/actions";
 import { createTeamUser, deleteTeamUser, updateTeamUser } from "@/app/team-actions";
 
@@ -59,8 +61,8 @@ function ScheduleFields({ p, disabled }: { p?: ProfessionalRow; disabled?: boole
   );
 }
 
-export default async function Configuracoes({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; aviso?: string; aba?: string }> }) {
-  const { ok, erro, aviso, aba: abaQ } = await searchParams;
+export default async function Configuracoes({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; aviso?: string; aba?: string; nome?: string; prof?: string; agenda?: string; novo?: string }> }) {
+  const { ok, erro, aviso, aba: abaQ, nome, prof: profQ, agenda, novo } = await searchParams;
   const [cfg, me, team] = await Promise.all([getClinicSettings(), currentMe(), listTeam()]);
   const TABS = [{ id: "especialistas", label: "Especialistas" }, { id: "servicos", label: "Serviços e valores" }, { id: "convenios", label: "Convênios" }, ...(me.role === "gestor" ? [{ id: "equipe", label: "Equipe e acessos" }] : []), { id: "whatsapp", label: "WhatsApp" }];
   const aba = TABS.some((t) => t.id === abaQ) ? abaQ! : "especialistas";
@@ -84,8 +86,26 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
         </p>
       </header>
 
-      {ok && OK[ok] && <p className="rounded-lg bg-ok-soft px-4 py-3 text-sm text-green-800">{OK[ok]}</p>}
-      {aviso && <p className="rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn">{aviso}</p>}
+      {ok === "prof-novo" && nome && (
+        <DoneDialog
+          title={`Cadastro concluído: ${nome}`}
+          lines={[
+            { ok: true, text: "Cadastro salvo com a grade de horários informada." },
+            agenda === "1"
+              ? { ok: true, text: "Agenda no Google criada e compartilhada com a equipe. Aceite o convite que chega por e-mail." }
+              : { ok: false, text: "Ficou sem agenda no Google. Vincule ou crie a agenda no cartão do especialista para a Marcelia marcar horários." },
+            agenda === "1"
+              ? { ok: true, text: "A Marcelia já pode oferecer horários deste especialista." }
+              : { ok: false, text: "Enquanto não houver agenda, a Marcelia não oferece horários dele." },
+          ]}
+          warning={agenda === "1" ? undefined : aviso}
+          primary={{ label: "Ver cadastro", href: `/configuracoes?aba=especialistas${profQ ? `#prof-${profQ}` : ""}` }}
+          secondary={{ label: "Cadastrar outro", href: "/configuracoes?aba=especialistas&novo=1" }}
+          closeHref={`/configuracoes?aba=especialistas${profQ ? `#prof-${profQ}` : ""}`}
+        />
+      )}
+      {ok && OK[ok] && !(ok === "prof-novo" && nome) && <p className="rounded-lg bg-ok-soft px-4 py-3 text-sm text-green-800">{OK[ok]}</p>}
+      {aviso && !(ok === "prof-novo" && nome) && <p className="rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn">{aviso}</p>}
       {erro && <p className="rounded-lg bg-bad-soft px-4 py-3 text-sm text-bad">{erro}</p>}
       {!edit && <p className="rounded-lg bg-slate-100 px-4 py-3 text-sm text-slate-700">Você está com acesso de recepção: pode consultar tudo aqui, mas só o gestor altera.</p>}
       {edit && !tablesOk && (
@@ -105,9 +125,10 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
         </p>
 
         {edit && (
-          <details className="card p-5" open={!!erro && !ok}>
+          <details className="card p-5" open={(!!erro && !ok) || novo === "1"}>
             <summary className="cursor-pointer text-sm font-medium text-brand">+ Cadastrar novo especialista</summary>
             <form action={createProfessional} className="mt-4 space-y-3">
+              <SavingOverlay title="Cadastrando especialista" steps={["Conferindo os dados", "Salvando o cadastro", "Criando a agenda no Google", "Compartilhando com a equipe"]} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs text-muted">Nome<input name="name" required placeholder="Dra. Maria Souza" disabled={lock} className={`${input} mt-1`} /></label>
                 <label className="block text-xs text-muted">Especialidade
@@ -139,7 +160,7 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
           {cfg.professionalsAll.map((p) => {
             const hasCal = !!calendarId(p);
             return (
-              <form key={p.key} action={updateProfessional} className={`card space-y-3 p-5 ${p.active ? "" : "opacity-70"}`}>
+              <form key={p.key} id={`prof-${p.key}`} action={updateProfessional} className={`card scroll-mt-6 space-y-3 p-5 ${p.active ? "" : "opacity-70"}`}>
                 <input type="hidden" name="key" value={p.key} />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="chip bg-brand-soft capitalize text-brand">{p.specialty}</span>
