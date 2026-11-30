@@ -204,6 +204,11 @@ export async function createProfessional(formData: FormData) {
   if (!Number.isInteger(slotMin) || slotMin < 10 || slotMin > 180) return err("A duração da consulta deve ficar entre 10 e 180 minutos.");
   const schedule = await readSchedule(formData, name);
 
+  // evita cadastro repetido (ex.: vários cliques em "Cadastrar"), que também cria agendas duplicadas no Google
+  const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const dup = cfg.professionalsAll.find((p) => norm(p.name) === norm(name));
+  if (dup) return err(`Já existe um especialista chamado "${dup.name}"${dup.active ? "" : " (inativo)"}. Edite o cadastro dele na lista abaixo em vez de cadastrar de novo.`);
+
   const taken = new Set(cfg.professionalsAll.map((p) => p.key));
   const base = slugKey(name);
   let key = base;
