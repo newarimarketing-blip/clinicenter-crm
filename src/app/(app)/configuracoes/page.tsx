@@ -4,6 +4,7 @@ import { calendarId, serviceAccountEmail } from "@/lib/agenda";
 import { Tabs } from "@/components/Tabs";
 import { WhatsAppConnect } from "@/components/WhatsAppConnect";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
+import { SubmitButton } from "@/components/SubmitButton";
 import { createCalendarFor, linkCalendarFor, createProfessional, deleteProfessional, deleteService, restoreDefaults, saveInsurance, saveService, updateProfessional } from "@/app/actions";
 import { createTeamUser, deleteTeamUser, updateTeamUser } from "@/app/team-actions";
 
@@ -129,7 +130,7 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
                   <LinkHelp />
                 </div>
               </details>
-              <button className="btn btn-primary" disabled={lock}>Cadastrar especialista</button>
+              <SubmitButton disabled={lock} pendingText="Cadastrando e criando a agenda…">Cadastrar especialista</SubmitButton>
             </form>
           </details>
         )}
