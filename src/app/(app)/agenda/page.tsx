@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getClinicSettings } from "@/lib/clinic-settings";
-import { calendarId, googleEvents } from "@/lib/agenda";
+import { calendarId, googleEventsChecked } from "@/lib/agenda";
 import { isDemo, supabaseServer } from "@/lib/supabase-server";
 import { DEMO_APPOINTMENTS } from "@/lib/demo";
 import { timeHM } from "@/lib/format";
@@ -68,10 +68,12 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
 
   // agenda real do Google (inclui o que a equipe marcou à mão); evita duplicar o que o sistema já criou
   const known = new Set(appts.map((a) => a.gcal_event_id).filter(Boolean));
+  const calErrors: string[] = [];
   if (!isDemo) {
     const targets = selected ? [selected] : profs.filter((p) => p.active || calendarId(p));
-    const lists = await Promise.all(targets.map(async (p) => ({ p, ev: await googleEvents(p, new Date(weekStart), new Date(weekEnd)) })));
-    for (const { p, ev } of lists)
+    const lists = await Promise.all(targets.map(async (p) => ({ p, r: await googleEventsChecked(p, new Date(weekStart), new Date(weekEnd)) })));
+    for (const { p, r } of lists) if (r.error) calErrors.push(p.name);
+    for (const { p, r: { events: ev } } of lists)
       for (const e of ev)
         if (!known.has(e.id)) items.push({ id: `g-${e.id}`, start: +new Date(e.start), end: +new Date(e.end), prof: p.key, title: e.title, status: "google", confirmed: false, source: "google" });
   }
@@ -127,6 +129,10 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
         {gcal && <a href={gcal} target="_blank" rel="noreferrer" className="ml-auto text-xs text-brand underline">Abrir no Google Calendar</a>}
       </div>
 
+      {calErrors.length > 0 && (
+        <p role="alert" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">Não foi possível ler a agenda Google de {calErrors.join(", ")}. Consultas marcadas direto no Google podem não aparecer.</p>
+      )}
+
       {!selected && counts.length > 0 && (
         <p className="text-xs text-muted">Na semana: {items.length} compromisso(s) — {counts.map((c) => `${c.p.name} ${c.n}`).join(" · ")}</p>
       )}
@@ -141,7 +147,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
               <h2 className={`mb-1.5 text-xs font-semibold ${isToday ? "text-brand" : ""}`}>{DOW[new Date(d - OFFSET).getUTCDay()]} {label(d)}</h2>
               {windows && windows.length > 0 && <p className="mb-1.5 text-[11px] text-muted">Atende {windows.map(([a, b]) => `${a}–${b}`).join(", ")}</p>}
               <ul className="space-y-1.5">
-                {dayItems.length === 0 && <li className="text-xs text-muted">—</li>}
+                {dayItems.length === 0 && <li className="text-xs text-muted/70">Livre</li>}
                 {dayItems.map((i) => {
                   const inner = (
                     <>
@@ -157,7 +163,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
                     </>
                   );
                   const cls = `block rounded-md border px-2 py-1 text-xs ${color(i.prof)}`;
-                  return <li key={i.id}>{i.leadId ? <Link href={`/funil?lead=${i.leadId}`} className={cls}>{inner}</Link> : <div className={cls}>{inner}</div>}</li>;
+                  return <li key={i.id}>{i.leadId ? <Link href={`/clientes/${i.leadId}`} className={cls}>{inner}</Link> : <div className={cls}>{inner}</div>}</li>;
                 })}
               </ul>
             </section>
@@ -175,7 +181,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
             <ul className="divide-y divide-line text-sm">
               {waits.map((w) => (
                 <li key={w.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
-                  <Link href={w.leads ? `/funil?lead=${w.leads.id}` : "/funil"} className="font-medium underline-offset-2 hover:underline">{w.leads?.patient_name ?? w.leads?.name ?? w.leads?.phone ?? "Paciente"}</Link>
+                  <Link href={w.leads ? `/clientes/${w.leads.id}` : "/clientes"} className="font-medium underline-offset-2 hover:underline">{w.leads?.patient_name ?? w.leads?.name ?? w.leads?.phone ?? "Paciente"}</Link>
                   <span className="text-muted">{nameOf(w.professional_key)}</span>
                   <span className="text-xs text-muted">{[w.dia_semana, w.periodo ? PER[w.periodo] : null].filter(Boolean).join(" · ") || "qualquer dia e período"}</span>
                   {w.status === "oferecido" && <span className="chip bg-warn-soft text-warn">vaga oferecida, aguardando resposta</span>}
