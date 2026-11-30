@@ -231,6 +231,40 @@ export async function confirmAppointment(leadId: string, calendarHint?: string) 
 }
 
 /** Cria uma agenda nova no Google Calendar (conta de serviço) e compartilha com a equipe como proprietária. */
+/** E-mail da conta de serviço: é com ele que uma agenda existente precisa ser compartilhada. */
+export function serviceAccountEmail(): string | null {
+  const b64 = process.env.GOOGLE_SERVICE_ACCOUNT_B64;
+  if (!b64) return null;
+  try {
+    return JSON.parse(Buffer.from(b64, "base64").toString("utf8")).client_email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Traduz os erros do Google Agenda para a equipe. */
+export function calendarErrorText(e: unknown): string {
+  const m = String(e instanceof Error ? e.message : e);
+  if (/usage limits exceeded|rate limit|quota/i.test(m))
+    return "O Google bloqueou por algumas horas a criação de agendas novas pela conta do sistema (limite de uso do Google)";
+  if (/not ?found|404/i.test(m)) return "a agenda não foi encontrada ou não está compartilhada com a conta do sistema";
+  if (/forbidden|403|insufficient|writer access/i.test(m)) return "a agenda está compartilhada só para ver; é preciso permissão \"Fazer alterações nos eventos\"";
+  return m.slice(0, 160);
+}
+
+/** Confere se o sistema consegue ler e escrever numa agenda já existente (compartilhada com a conta de serviço). */
+export async function checkCalendarAccess(id: string): Promise<void> {
+  const cal = calendarClient();
+  if (!cal) throw new Error("Google Calendar não configurado (GOOGLE_SERVICE_ACCOUNT_B64).");
+  const r = await cal.calendarList.get({ calendarId: id }).catch(async () => {
+    // ainda não está na lista da conta de serviço: tenta adicionar (aceita o compartilhamento)
+    await cal.calendarList.insert({ requestBody: { id } });
+    return cal.calendarList.get({ calendarId: id });
+  });
+  const role = r.data.accessRole;
+  if (role !== "owner" && role !== "writer") throw new Error("403 writer access required");
+}
+
 export async function createProfessionalCalendar(name: string, shareWith: string[]): Promise<{ id: string; shared: string[]; warning?: string }> {
   const cal = calendarClient();
   if (!cal) throw new Error("Google Calendar não configurado (GOOGLE_SERVICE_ACCOUNT_B64).");
