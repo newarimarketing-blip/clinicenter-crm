@@ -46,6 +46,8 @@ async function handleOutgoing(d: any, phone: string) {
   if (!text) return;
   const lead = await upsertLead(phone, null);
   await db.from("messages").insert({ lead_id: lead.id, role: "humano", content: text, wa_id: waId ?? null, processed: true });
+  // a equipe respondeu pelo celular: o paciente deixa de estar "sem resposta"
+  await db.from("messages").update({ processed: true }).eq("lead_id", lead.id).eq("role", "lead").eq("processed", false);
   if (text.trim().toLowerCase() === CLINIC.resumeKeyword) {
     await updateLead(lead, { ai_paused_until: null });
     await logEvent(lead.id, "ai_resumed");
@@ -95,6 +97,8 @@ export async function processWebhook(body: any) {
   } catch (e) {
     await db.from("messages").update({ processed: false }).in("id", claimed.map((c) => c.id));
     await logEvent(lead.id, "agent_error", { error: String(e) });
+    const { sendAckOnFailure } = await import("./pending");
+    await sendAckOnFailure(lead.id, phone);
     throw e;
   }
 }

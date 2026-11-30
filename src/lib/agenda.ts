@@ -253,16 +253,22 @@ export async function createProfessionalCalendar(name: string, shareWith: string
 export type GEvent = { id: string; start: string; end: string; title: string };
 
 /** Eventos do Google de um profissional em um intervalo (agenda real, inclui o que a equipe criou à mão). */
-export async function googleEvents(p: Professional, from: Date, to: Date): Promise<GEvent[]> {
+/** Lê a agenda do Google e informa o erro (em vez de esconder), para a tela mostrar que a agenda não carregou. */
+export async function googleEventsChecked(p: Professional, from: Date, to: Date): Promise<{ events: GEvent[]; error?: string }> {
   const cal = calendarClient();
   const id = calendarId(p);
-  if (!cal || !id) return [];
+  if (!cal || !id) return { events: [] };
   try {
     const r = await cal.events.list({ calendarId: id, timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: true, orderBy: "startTime", maxResults: 250 });
-    return (r.data.items ?? [])
+    const events = (r.data.items ?? [])
       .filter((e) => e.status !== "cancelled" && e.start?.dateTime && e.end?.dateTime)
       .map((e) => ({ id: e.id ?? "", start: e.start!.dateTime!, end: e.end!.dateTime!, title: e.summary ?? "(sem título)" }));
-  } catch {
-    return [];
+    return { events };
+  } catch (e) {
+    return { events: [], error: String(e instanceof Error ? e.message : e).slice(0, 200) };
   }
+}
+
+export async function googleEvents(p: Professional, from: Date, to: Date): Promise<GEvent[]> {
+  return (await googleEventsChecked(p, from, to)).events;
 }
