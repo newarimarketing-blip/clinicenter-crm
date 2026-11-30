@@ -20,15 +20,34 @@ async function requireUser() {
   return { db, user: data.user };
 }
 
-/** Equipe responde pelo CRM: envia no WhatsApp, grava e pausa a IA. */
+/** Equipe responde pelo CRM: envia no WhatsApp, grava e pausa a IA. Se o WhatsApp falhar, volta com aviso em vez de quebrar a tela. */
 export async function sendHumanMessage(leadId: string, phone: string, formData: FormData) {
   const text = String(formData.get("text") ?? "").trim();
   const ctx = await requireUser();
   if (!ctx || !text) return;
-  const waId = await sendText(phone, text, 600);
+  let waId: string | undefined;
+  try {
+    waId = await sendText(phone, text, 600);
+  } catch {
+    redirect(`/conversas?lead=${leadId}&erro=envio`);
+  }
   await ctx.db.from("messages").insert({ lead_id: leadId, role: "humano", content: text, wa_id: waId ?? null, processed: true });
+  // a equipe respondeu: as mensagens do paciente deixam de contar como "sem resposta"
+  await ctx.db.from("messages").update({ processed: true }).eq("lead_id", leadId).eq("role", "lead").eq("processed", false);
   await ctx.db.from("leads").update({ ai_paused_until: new Date(Date.now() + CLINIC.humanPauseHours * 3600e3).toISOString() }).eq("id", leadId);
   revalidatePath("/conversas");
+  revalidatePath("/");
+}
+
+/** Pede para a Marcelia responder agora quem ficou sem resposta (ex.: depois de recarregar os créditos da IA). */
+export async function answerPending(): Promise<{ ok: boolean; answered: number; failed: number; error?: string }> {
+  const ctx = await requireUser();
+  if (!ctx) return { ok: false, answered: 0, failed: 0, error: "Indisponível no modo demonstração." };
+  const { retryPendingLeads } = await import("@/lib/pending");
+  const r = await retryPendingLeads();
+  revalidatePath("/");
+  revalidatePath("/conversas");
+  return r;
 }
 
 export async function setAiPaused(leadId: string, paused: boolean) {

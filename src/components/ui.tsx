@@ -33,7 +33,7 @@ export function Bar({ label, value, max, sub }: { label: string; value: number; 
         <span className="tabular-nums text-muted">{sub ?? value}</span>
       </div>
       <div className="h-2.5 rounded-full bg-line">
-        <div className="h-2.5 rounded-full bg-accent" style={{ width: `${max ? Math.max(3, (value / max) * 100) : 0}%` }} />
+        <div className="h-2.5 rounded-full bg-accent" style={{ width: `${max && value ? Math.max(3, (value / max) * 100) : 0}%` }} />
       </div>
     </div>
   );

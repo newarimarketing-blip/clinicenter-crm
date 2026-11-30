@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { sendAppointmentReminders } from "@/lib/reminders";
 import { sendFollowups } from "@/lib/followups";
 import { runWaitlist } from "@/lib/waitlist";
+import { retryPendingLeads } from "@/lib/pending";
 import { generateWeeklyReport, isMondayLocal } from "@/lib/report";
 
 export const maxDuration = 120;
@@ -14,7 +15,7 @@ export const maxDuration = 120;
  */
 export async function GET(req: NextRequest) {
   if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return new Response("unauthorized", { status: 401 });
-  const wanted = (req.nextUrl.searchParams.get("tasks") ?? "reminders,followups,waitlist,report").split(",");
+  const wanted = (req.nextUrl.searchParams.get("tasks") ?? "pending,reminders,followups,waitlist,report").split(",");
   const out: Record<string, unknown> = {};
   const run = async (name: string, fn: () => Promise<unknown>) => {
     if (!wanted.includes(name)) return;
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
       out[name] = { error: String(e).slice(0, 300) };
     }
   };
+  await run("pending", () => retryPendingLeads());
   await run("reminders", () => sendAppointmentReminders());
   await run("followups", () => sendFollowups());
   await run("waitlist", () => runWaitlist());

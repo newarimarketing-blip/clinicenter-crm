@@ -54,6 +54,7 @@ export default async function Funil({ searchParams }: { searchParams: Promise<{ 
                 <span className="text-xs tabular-nums text-muted">{col.length}</span>
               </div>
               <KanbanColumn stage={s}>
+                {col.length === 0 && <div className="rounded-lg border border-dashed border-line px-3 py-6 text-center text-xs text-muted">Arraste um cartão para cá</div>}
                 {col.map((l) => (
                   <DraggableCard key={l.id} leadId={l.id} stage={s}>
                   <article className="card p-3">
