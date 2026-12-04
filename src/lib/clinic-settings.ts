@@ -113,7 +113,7 @@ let cache: { at: number; value: ClinicSettings } | null = null;
 const TTL_MS = 30_000;
 export const invalidateClinicSettings = () => (cache = null);
 
-type ProfDbRow = { key: string; name: string; specialty: string; slot_min: number; particular_only: boolean; schedule: unknown; calendar_id: string | null; active: boolean; guidance?: string | null };
+type ProfDbRow = { key: string; name: string; specialty: string; slot_min: number; particular_only: boolean; schedule: unknown; calendar_id: string | null; active: boolean; guidance?: string | null; capacity?: number | null };
 
 function rowToProfessional(r: ProfDbRow): ProfessionalRow | null {
   const sch = scheduleSchema.safeParse(r.schedule ?? {});
@@ -127,6 +127,7 @@ function rowToProfessional(r: ProfDbRow): ProfessionalRow | null {
     specialty: r.specialty,
     slotMin: r.slot_min,
     particularOnly: r.particular_only,
+    capacity: Math.max(1, Math.min(4, Number(r.capacity) || 1)),
     guidance: r.guidance?.trim() || undefined,
     schedule,
     calendarId: r.calendar_id ?? undefined,

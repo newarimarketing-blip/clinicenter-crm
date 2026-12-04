@@ -97,7 +97,7 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
           <div className="flex flex-wrap gap-1.5">
             {slots?.map((s) => {
               const hm = s.label.replace(/ \(.*\)$/, "").slice(0, 5);
-              return <button key={s.startTime} type="button" onClick={() => setTime(hm)} className={`chip border ${time === hm ? "border-brand bg-brand text-white" : "border-line bg-white"}`}>{hm}</button>;
+              return <button key={s.startTime} type="button" onClick={() => setTime(hm)} title={s.vagas ? `${s.vagas} vaga(s) neste horário` : undefined} className={`chip border ${time === hm ? "border-brand bg-brand text-white" : "border-line bg-white"}`}>{hm}{s.vagas ? <span className={`ml-1 text-[10px] ${time === hm ? "text-white/80" : "text-muted"}`}>· {s.vagas} {s.vagas === 1 ? "vaga" : "vagas"}</span> : null}</button>;
             })}
           </div>
           {slots && slots.length > 0 && time && !slots.some((s) => s.label.replace(/ \(.*\)$/, "").slice(0, 5) === time) && <p className="mt-2 text-xs text-warn">Esse horário não está livre: escolha um dos horários acima.</p>}

@@ -191,6 +191,14 @@ function shareEmails(): string[] {
   return (process.env.CALENDAR_SHARE_EMAILS || "clinicenter.mkt@gmail.com,newarimarketing@gmail.com").split(",").map((e) => e.trim()).filter(Boolean);
 }
 
+/** Pacientes por horário (1 a 4); vazio = 1. */
+function capacityOf(formData: FormData): number | null {
+  const raw = String(formData.get("capacity") ?? "").trim();
+  if (!raw) return 1;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : null;
+}
+
 /** Cadastra um especialista (e, se marcado, cria a agenda dele no Google Calendar da clínica). */
 export async function createProfessional(formData: FormData) {
   await gestorOnly();
@@ -202,6 +210,8 @@ export async function createProfessional(formData: FormData) {
   if (name.length < 2 || name.length > 80) return err("Informe o nome do especialista.");
   if (specialty.length < 3 || specialty.length > 40) return err("Informe a especialidade (3 a 40 letras).");
   if (!Number.isInteger(slotMin) || slotMin < 10 || slotMin > 180) return err("A duração da consulta deve ficar entre 10 e 180 minutos.");
+  const capacity = capacityOf(formData);
+  if (capacity === null) return err("Pacientes por horário deve ficar entre 1 e 4.");
   const schedule = await readSchedule(formData, name);
 
   // evita cadastro repetido (ex.: vários cliques em "Cadastrar"), que também cria agendas duplicadas no Google
@@ -235,7 +245,7 @@ export async function createProfessional(formData: FormData) {
       aviso = `Especialista cadastrado, mas sem agenda Google: ${calendarErrorText(e)}. Tente "Criar agenda no Google" mais tarde ou vincule uma agenda que você criar no Google Agenda.`;
     }
   }
-  const { error } = await admin().from("professionals").insert({ key, name, specialty, slot_min: slotMin, particular_only: formData.get("particularOnly") === "on", schedule, calendar_id, guidance: guidanceOf(formData) });
+  const { error } = await admin().from("professionals").insert({ key, name, specialty, slot_min: slotMin, capacity, particular_only: formData.get("particularOnly") === "on", schedule, calendar_id, guidance: guidanceOf(formData) });
   if (error) return err(error.message);
   invalidateClinicSettings();
   revalidatePath("/configuracoes");
@@ -253,8 +263,10 @@ export async function updateProfessional(formData: FormData) {
   if (name.length < 2 || name.length > 80) return err("Informe o nome do especialista.");
   if (specialty.length < 3 || specialty.length > 40) return err("Informe a especialidade (3 a 40 letras).");
   if (!Number.isInteger(slotMin) || slotMin < 10 || slotMin > 180) return err("A duração da consulta deve ficar entre 10 e 180 minutos.");
+  const capacity = capacityOf(formData);
+  if (capacity === null) return err("Pacientes por horário deve ficar entre 1 e 4.");
   const schedule = await readSchedule(formData, name);
-  const { error } = await admin().from("professionals").update({ name, specialty, slot_min: slotMin, particular_only: formData.get("particularOnly") === "on", schedule, active: formData.get("active") === "on", guidance: guidanceOf(formData) }).eq("key", key);
+  const { error } = await admin().from("professionals").update({ name, specialty, slot_min: slotMin, capacity, particular_only: formData.get("particularOnly") === "on", schedule, active: formData.get("active") === "on", guidance: guidanceOf(formData) }).eq("key", key);
   if (error) return err(/relation|schema cache/i.test(error.message) ? TABLE_MSG : error.message);
   invalidateClinicSettings();
   revalidatePath("/configuracoes");
