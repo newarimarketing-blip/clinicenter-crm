@@ -15,13 +15,19 @@ export const MODEL_LEARN = () => process.env.CLAUDE_LEARN_MODEL || "claude-sonne
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
 /** Uma resposta de texto simples. */
-export async function complete(opts: { system: string; messages: ChatTurn[]; model?: string; maxTokens?: number }): Promise<string> {
+export type Effort = "low" | "medium" | "high";
+
+/** Os modelos atuais pensam antes de responder: o limite de tokens precisa cobrir o raciocínio + a resposta. */
+export async function complete(opts: { system: string; messages: ChatTurn[]; model?: string; maxTokens?: number; effort?: Effort }): Promise<string> {
   const r = await anthropic().messages.create({
     model: opts.model ?? MODEL_FAST(),
-    max_tokens: opts.maxTokens ?? 600,
+    max_tokens: opts.maxTokens ?? 4000,
+    output_config: { effort: opts.effort ?? "low" },
     system: opts.system,
     messages: opts.messages,
   });
+  // resposta cortada no meio não serve (seria salva ou enviada pela metade)
+  if (r.stop_reason === "max_tokens") throw new Error("resposta da IA cortada pelo limite de tokens");
   return r.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
@@ -42,7 +48,8 @@ export async function describeImage(base64: string, mime = "image/jpeg"): Promis
   const media = (["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mime) ? mime : "image/jpeg") as "image/jpeg" | "image/png" | "image/gif" | "image/webp";
   const r = await anthropic().messages.create({
     model: MODEL_FAST(),
-    max_tokens: 150,
+    max_tokens: 2000,
+    output_config: { effort: "low" },
     messages: [
       {
         role: "user",

@@ -25,7 +25,7 @@ export async function ensureSummary(lead: Lead, msgs: Message[]): Promise<{ text
     const convo = msgs.slice(-60).map((m) => `${m.role === "lead" ? "Paciente" : m.role === "ia" ? "Marcelia (IA)" : "Equipe"}: ${clip(m.content, 400)}`).join("\n");
     const text = await complete({
       model: MODEL_FAST(),
-      maxTokens: 400,
+      maxTokens: 4000,
       system:
         "Você resume conversas de WhatsApp de uma clínica para a recepção. Em português, 3 a 5 frases curtas, sem listas: quem é o paciente e o que procura, objeções ou dúvidas (preço, convênio, horário), em que ponto está e qual o próximo passo. Não invente nada que não esteja na conversa e não repita dados sensíveis desnecessários.",
       messages: [{ role: "user", content: convo }],

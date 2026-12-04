@@ -339,12 +339,14 @@ export async function runAgent(leadId: string): Promise<void> {
   for (let step = 0; !reply && step < MAX_STEPS; step++) {
     const res = await anthropic().messages.create({
       model: MODEL_AGENT(),
-      max_tokens: 1024,
+      max_tokens: 8000,
+      output_config: { effort: "medium" },
       system: systemPrompt,
       tools,
       messages,
     });
     const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+    if (res.stop_reason === "max_tokens") throw new Error("resposta da IA cortada pelo limite de tokens");
     if (!calls.length) {
       reply = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
       break;
