@@ -1,7 +1,7 @@
-import type { ChatCompletionMessageParam, ChatCompletionTool } from "openai/resources/chat/completions";
+import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { admin } from "./supabase-admin";
-import { openai } from "./openai";
+import { anthropic, MODEL_AGENT, type ChatTurn } from "./llm";
 import { sendText, typingDelay } from "./evolution";
 import { splitMessage } from "./split";
 import { DEFAULT_SCRIPT } from "./default-script";
@@ -16,7 +16,8 @@ import type { Lead, Message } from "./types";
 
 const HISTORY_LIMIT = 40;
 const MAX_STEPS = 6;
-const buildTools = (keys: [string, ...string[]], specialties: string[]): ChatCompletionTool[] => [
+type ToolDef = { type: "function"; function: { name: string; description: string; parameters: Record<string, unknown> } };
+const buildTools = (keys: [string, ...string[]], specialties: string[]): ToolDef[] => [
   {
     type: "function",
     function: {
@@ -249,8 +250,19 @@ function periodGreeting(): string {
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
 
-function toChat(history: Message[]): ChatCompletionMessageParam[] {
-  return history.map((m) => ({ role: m.role === "lead" ? "user" : "assistant", content: m.content }) as ChatCompletionMessageParam);
+/** Histórico no formato da Anthropic: papéis alternados e começando pelo paciente. */
+function toChat(history: Message[]): ChatTurn[] {
+  const out: ChatTurn[] = [];
+  for (const m of history) {
+    const role = m.role === "lead" ? "user" : "assistant";
+    const text = m.role === "humano" ? `[equipe da clínica] ${m.content}` : m.content;
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.content += `\n${text}`;
+    else out.push({ role, content: text });
+  }
+  if (out[0]?.role === "assistant") out.unshift({ role: "user", content: "(início da conversa)" });
+  if (out[out.length - 1]?.role === "assistant") out.push({ role: "user", content: "(o paciente ainda não respondeu; continue de onde parou só se fizer sentido)" });
+  return out;
 }
 
 /** Uma única chamada de agente por rodada: responde, classifica o lead e agenda via tools. */
@@ -303,14 +315,19 @@ export async function runAgent(leadId: string): Promise<void> {
     : "";
 
   const keys = (cfg.professionals.length ? cfg.professionals.map((p) => p.key) : ["nenhum"]) as [string, ...string[]];
-  const tools = buildTools(keys, [...cfg.specialties, "outra"]);
+  const tools: Anthropic.Tool[] = buildTools(keys, [...cfg.specialties, "outra"]).map((t) => ({
+    name: t.function.name,
+    description: t.function.description,
+    input_schema: t.function.parameters as Anthropic.Tool.InputSchema,
+  }));
   // Áreas atuais ficam no FIM do prompt (maior peso) e valem mesmo que o histórico tenha listado outras áreas.
   const areasPrompt =
     `\n\n# ÁREAS ATENDIDAS HOJE (fonte de verdade para saudação e triagem)\n${areasBlock(cfg)}\n` +
     `BOAS-VINDAS (sempre): em toda saudação, seja o paciente novo ou antigo, conhecido ou não no CRM, e mesmo que o CRM já traga uma especialidade, apresente-se e liste as especialidades atuais exatamente assim: "Em qual área você precisa de ajuda: ${areasSentence(cfg)}?". ` +
     `Na saudação cite SOMENTE as especialidades, nunca o nome de nenhum profissional (os nomes só aparecem depois, ao oferecer horários). Só pule a lista se a mensagem do paciente já disser a especialidade desejada. ` +
     `Esta lista é a ÚNICA válida agora: ignore listas diferentes que apareçam em mensagens anteriores desta conversa ou no roteiro, pois a clínica atualizou suas áreas.`;
-  const messages: ChatCompletionMessageParam[] = [{ role: "system", content: system + apptBlock + absenceBlock + offerBlock + waitBlock + areasPrompt }, ...toChat(history)];
+  const systemPrompt = system + apptBlock + absenceBlock + offerBlock + waitBlock + areasPrompt;
+  const messages: Anthropic.MessageParam[] = toChat(history);
   // Saudação determinística: só especialidades ativas, nunca nomes de profissionais (vale para lead novo ou antigo).
   const lastIn = [...history].reverse().find((m) => m.role === "lead")?.content ?? "";
   let reply =
@@ -320,31 +337,31 @@ export async function runAgent(leadId: string): Promise<void> {
       : "";
 
   for (let step = 0; !reply && step < MAX_STEPS; step++) {
-    const res = await openai().chat.completions.create({
-      model: process.env.AGENT_MODEL || "gpt-4.1-mini",
-      messages,
+    const res = await anthropic().messages.create({
+      model: MODEL_AGENT(),
+      max_tokens: 1024,
+      system: systemPrompt,
       tools,
-      temperature: 0.4,
+      messages,
     });
-    const msg = res.choices[0].message;
-    if (!msg.tool_calls?.length) {
-      reply = msg.content?.trim() ?? "";
+    const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+    if (!calls.length) {
+      reply = res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
       break;
     }
-    messages.push(msg);
+    messages.push({ role: "assistant", content: res.content });
     // ferramentas independentes rodam em paralelo
     const results = await Promise.all(
-      msg.tool_calls.map(async (tc) => {
-        if (tc.type !== "function") return { id: tc.id, out: { erro: "tipo não suportado" } };
+      calls.map(async (tc) => {
         try {
-          return { id: tc.id, out: await runTool(tc.function.name, tc.function.arguments, ctx) };
+          return { id: tc.id, out: await runTool(tc.name, JSON.stringify(tc.input ?? {}), ctx) };
         } catch (e) {
-          await logEvent(leadId, "tool_error", { tool: tc.function.name, error: String(e) });
+          await logEvent(leadId, "tool_error", { tool: tc.name, error: String(e) });
           return { id: tc.id, out: { erro: "falha ao executar; tente novamente ou transfira para humano" } };
         }
       }),
     );
-    for (const r of results) messages.push({ role: "tool", tool_call_id: r.id, content: JSON.stringify(r.out) });
+    messages.push({ role: "user", content: results.map((r) => ({ type: "tool_result" as const, tool_use_id: r.id, content: JSON.stringify(r.out) })) });
   }
 
   if (!reply) throw new Error("agente sem resposta final");

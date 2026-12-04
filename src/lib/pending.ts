@@ -23,10 +23,10 @@ export async function retryPendingLeads(): Promise<{ ok: boolean; answered: numb
       error = String(e instanceof Error ? e.message : e);
       await db.from("messages").update({ processed: false }).in("id", claimed.map((c) => c.id));
       await logEvent(l.id, "agent_error", { error: error, retry: true });
-      if (/429|credit|quota|401/i.test(error)) break; // sem créditos/chave: não adianta insistir nos outros
+      if (/429|credit|quota|401|authentication/i.test(error)) break; // sem créditos/chave: não adianta insistir nos outros
     }
   }
-  const nice = error && /429|credit|quota/i.test(error) ? "A IA continua sem créditos. Recarregue a conta da OpenAI e tente de novo." : error?.slice(0, 160);
+  const nice = error && /429|credit|quota/i.test(error) ? "A IA continua sem créditos. Recarregue a conta da Anthropic (Claude) e tente de novo." : error?.slice(0, 160);
   return { ok: failed === 0, answered, failed, error: nice };
 }
 

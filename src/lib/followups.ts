@@ -1,5 +1,5 @@
 import { admin } from "./supabase-admin";
-import { openai } from "./openai";
+import { complete, llmConfigured, MODEL_FAST } from "./llm";
 import { sendText, typingDelay } from "./evolution";
 import { logEvent } from "./leads";
 import { CLINIC } from "./clinic-config";
@@ -39,25 +39,19 @@ export function fallbackText(n: 1 | 2, lead: Pick<Lead, "name" | "specialty">): 
 /** Texto curto e humano, ancorado na conversa. Se o modelo falhar ou escapar das regras, usa o modelo fixo. */
 export async function buildFollowupText(n: 1 | 2, lead: Lead, history: Pick<Message, "role" | "content">[]): Promise<string> {
   const fb = fallbackText(n, lead);
-  if (!process.env.OPENAI_API_KEY) return fb;
+  if (!llmConfigured()) return fb;
   try {
     const convo = history.map((m) => `${m.role === "lead" ? "PACIENTE" : "MARCELIA"}: ${m.content}`).join("\n").slice(-1800);
-    const res = await openai().chat.completions.create({
-      model: process.env.AGENT_MODEL || "gpt-4.1-mini",
-      temperature: 0.6,
-      max_tokens: 120,
-      messages: [
-        {
-          role: "system",
-          content:
-            `Você é a Marcelia, recepcionista virtual da ${CLINIC.name}. O paciente parou de responder. Escreva UMA mensagem de WhatsApp de retomada, em português do Brasil, com 1 ou 2 frases curtas e tom humano e gentil.\n` +
+    const out = await complete({
+      model: MODEL_FAST(),
+      maxTokens: 160,
+      system:
+        `Você é a Marcelia, recepcionista virtual da ${CLINIC.name}. O paciente parou de responder. Escreva UMA mensagem de WhatsApp de retomada, em português do Brasil, com 1 ou 2 frases curtas e tom humano e gentil.\n` +
             `Regras: retome o assunto real da conversa; ${n === 1 ? "faça uma pergunta leve ou ofereça ajuda" : "esta é a ÚLTIMA tentativa: deixe a porta aberta e diga que ele pode chamar quando quiser, sem pedir resposta"}; ` +
             `NÃO cite preços, datas, horários ou números; NÃO pressione nem use escassez; NÃO dê orientação clínica; no máximo 1 emoji. Responda só com o texto da mensagem.`,
-        },
-        { role: "user", content: `Paciente: ${lead.name ?? "?"} | Especialidade: ${lead.specialty ?? "?"}\n\nCONVERSA:\n${convo}` },
-      ],
+      messages: [{ role: "user", content: `Paciente: ${lead.name ?? "?"} | Especialidade: ${lead.specialty ?? "?"}\n\nCONVERSA:\n${convo}` }],
     });
-    const t = res.choices[0]?.message?.content?.trim().replace(/^["“]|["”]$/g, "") ?? "";
+    const t = out.replace(/^["“]|["”]$/g, "") ?? "";
     if (!t || t.length > 320 || /\d/.test(t)) return fb;
     return t;
   } catch {
