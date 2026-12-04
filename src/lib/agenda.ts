@@ -3,7 +3,10 @@ import { CLINIC, type Professional } from "./clinic-config";
 import { getClinicSettings } from "./clinic-settings";
 import { admin } from "./supabase-admin";
 
-export type Slot = { startTime: string; endTime: string; label: string };
+export type Slot = { startTime: string; endTime: string; label: string; vagas?: number };
+
+/** Pacientes que cabem no mesmo horário com este profissional. */
+export const capacityOf = (p: Professional) => Math.max(1, p.capacity ?? 1);
 
 const DOW = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 const OFFSET_MS = 3 * 3600e3; // Fortaleza = UTC-3 (sem horário de verão)
@@ -35,19 +38,38 @@ async function busyIntervals(p: Professional, from: Date, to: Date): Promise<Int
   // 1) agendamentos já feitos pelo sistema
   const { data } = await admin()
     .from("appointments")
-    .select("starts_at, ends_at")
+    .select("starts_at, ends_at, gcal_event_id")
     .eq("calendar_hint", p.key)
     .eq("status", "agendado")
     .gte("starts_at", from.toISOString())
     .lte("starts_at", to.toISOString());
-  for (const a of data ?? []) busy.push({ start: +new Date(a.starts_at), end: +new Date(a.ends_at) });
+  const mine = new Set<string>();
+  for (const a of data ?? []) {
+    busy.push({ start: +new Date(a.starts_at), end: +new Date(a.ends_at) });
+    if (a.gcal_event_id) mine.add(a.gcal_event_id);
+  }
   // 2) agenda real do Google (compromissos criados à mão pela equipe)
   const cal = calendarClient();
   const id = calendarId(p);
   if (cal && id) {
-    const r = await cal.freebusy.query({ requestBody: { timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id }] } });
-    for (const b of r.data.calendars?.[id]?.busy ?? []) {
-      if (b.start && b.end) busy.push({ start: +new Date(b.start), end: +new Date(b.end) });
+    if (capacityOf(p) === 1) {
+      // um paciente por horário: basta saber se está ocupado
+      const r = await cal.freebusy.query({ requestBody: { timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id }] } });
+      for (const b of r.data.calendars?.[id]?.busy ?? []) {
+        if (b.start && b.end) busy.push({ start: +new Date(b.start), end: +new Date(b.end) });
+      }
+    } else {
+      // vários pacientes por horário: cada evento conta como um paciente (sem contar duas vezes o que o sistema criou)
+      let pageToken: string | undefined;
+      do {
+        const r = await cal.events.list({ calendarId: id, timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: true, maxResults: 2500, pageToken });
+        for (const e of r.data.items ?? []) {
+          if (e.status === "cancelled" || e.transparency === "transparent" || !e.start?.dateTime || !e.end?.dateTime) continue;
+          if (e.id && mine.has(e.id)) continue;
+          busy.push({ start: +new Date(e.start.dateTime), end: +new Date(e.end.dateTime) });
+        }
+        pageToken = r.data.nextPageToken ?? undefined;
+      } while (pageToken);
     }
   }
   return busy;
@@ -100,9 +122,13 @@ export async function freeSlots(p: Professional, q: SlotQuery = {}, limit = 6): 
     if (!candidates.length) return [];
   }
   const busy = await busyIntervals(p, new Date(candidates[0].s), new Date(candidates[candidates.length - 1].e));
-  const free = candidates.filter((c) => !busy.some((b) => c.s < b.end && c.e > b.start));
+  // um horário segue livre enquanto houver vaga (capacidade do profissional)
+  const cap = capacityOf(p);
+  const free = candidates
+    .map((c) => ({ ...c, vagas: cap - busy.filter((b) => c.s < b.end && c.e > b.start).length }))
+    .filter((c) => c.vagas > 0);
   const picked = spreadAcrossDays(free, limit);
-  return picked.map(({ startTime, endTime, label }) => ({ startTime, endTime, label }));
+  return picked.map(({ startTime, endTime, label, vagas }) => ({ startTime, endTime, label, ...(cap > 1 ? { vagas } : {}) }));
 }
 
 /** No máximo 2 horários por dia (os mais cedo), para o paciente ter dias diferentes para escolher. */

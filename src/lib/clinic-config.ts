@@ -14,6 +14,8 @@ export type Professional = {
   calEnv?: string; // nome da env com o ID do Google Calendar (profissionais antigos)
   calendarId?: string; // ID do Google Calendar guardado no banco (profissionais cadastrados no CRM)
   particularOnly?: boolean;
+  /** quantos pacientes cabem no mesmo horário (atendimento em grupo/simultâneo); padrão 1 */
+  capacity?: number;
   /** orientações de atendimento (o que a Marcelia deve saber/dizer sobre este profissional) */
   guidance?: string;
 };

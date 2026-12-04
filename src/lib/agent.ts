@@ -166,7 +166,8 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
       if (!p) return { erro: "calendar_hint inválido" };
       const slots = await freeSlots(p, { janelaDias: args.janela_dias, periodo: args.periodo, dia_semana: args.dia_semana }, 6);
       if (slots.length) ctx.lead = await advanceStage(ctx.lead, "horario_oferecido");
-      return slots.length ? { profissional: p.name, horarios: slots } : { profissional: p.name, horarios: [], aviso: "sem vagas na janela; tente janela_dias maior ou outro profissional" };
+      // a contagem de vagas é só para a equipe: a Marcelia não usa isso para pressionar o paciente
+      return slots.length ? { profissional: p.name, horarios: slots.map(({ startTime, endTime, label }) => ({ startTime, endTime, label })) } : { profissional: p.name, horarios: [], aviso: "sem vagas na janela; tente janela_dias maior ou outro profissional" };
     }
     case "agendar_consulta": {
       if (!p) return { erro: "calendar_hint inválido" };
