@@ -138,6 +138,11 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
               </div>
               <div className="flex flex-wrap items-end gap-4">
                 <label className="block text-xs text-muted">Duração (min)<input name="slotMin" type="number" min={10} max={180} defaultValue={30} disabled={lock} className={`${input} mt-1 w-24`} /></label>
+                <label className="block text-xs text-muted">Pacientes por horário
+                  <select name="capacity" defaultValue={1} disabled={lock} className={`${input} mt-1 w-40`}>
+                    {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 1 ? "1 (individual)" : `${n} ao mesmo tempo`}</option>)}
+                  </select>
+                </label>
                 <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" name="particularOnly" disabled={lock} /> Somente particular</label>
                 <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" name="criarAgenda" defaultChecked disabled={lock} /> Criar agenda no Google Calendar</label>
               </div>
@@ -163,7 +168,7 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
               <form key={p.key} id={`prof-${p.key}`} action={updateProfessional} className={`card scroll-mt-6 space-y-3 p-5 ${p.active ? "" : "opacity-70"}`}>
                 <input type="hidden" name="key" value={p.key} />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="chip bg-brand-soft capitalize text-brand">{p.specialty}</span>
+                  <span className="flex flex-wrap gap-1.5"><span className="chip bg-brand-soft capitalize text-brand">{p.specialty}</span>{(p.capacity ?? 1) > 1 && <span className="chip bg-slate-100 text-slate-700">até {p.capacity} pacientes por horário</span>}</span>
                   <span className={`chip ${hasCal ? "bg-ok-soft text-green-800" : "bg-warn-soft text-warn"}`}>{hasCal ? "Agenda Google ligada" : "Sem agenda Google"}</span>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -172,6 +177,11 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
                 </div>
                 <div className="flex flex-wrap items-end gap-4">
                   <label className="block text-xs text-muted">Duração (min)<input name="slotMin" type="number" min={10} max={180} defaultValue={p.slotMin} disabled={lock} className={`${input} mt-1 w-24`} /></label>
+                  <label className="block text-xs text-muted">Pacientes por horário
+                  <select name="capacity" defaultValue={p.capacity ?? 1} disabled={lock} className={`${input} mt-1 w-40`}>
+                    {[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n === 1 ? "1 (individual)" : `${n} ao mesmo tempo`}</option>)}
+                  </select>
+                </label>
                   <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" name="particularOnly" defaultChecked={!!p.particularOnly} disabled={lock} /> Somente particular</label>
                   <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" name="active" defaultChecked={p.active} disabled={lock} /> Ativo (Marcelia oferece horários)</label>
                 </div>
