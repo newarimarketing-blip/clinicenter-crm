@@ -89,7 +89,7 @@ async function loggedIn() {
   return data.user ?? null;
 }
 
-export type SlotOption = { startTime: string; label: string };
+export type SlotOption = { startTime: string; label: string; vagas?: number };
 
 /** Horários livres de um especialista em uma data (YYYY-MM-DD), conforme a grade e a agenda do Google. */
 export async function slotsForDay(profKey: string, date: string): Promise<{ slots: SlotOption[]; error?: string }> {
@@ -98,7 +98,7 @@ export async function slotsForDay(profKey: string, date: string): Promise<{ slot
   const p = (await getClinicSettings()).professionals.find((x) => x.key === profKey);
   if (!p) return { slots: [], error: "Especialista não encontrado." };
   const slots = await freeSlots(p, { date }, 100);
-  return { slots: slots.map((s) => ({ startTime: s.startTime, label: s.label.replace(/^.*às /, "") })) };
+  return { slots: slots.map((s) => ({ startTime: s.startTime, label: s.label.replace(/^.*às /, ""), vagas: s.vagas })) };
 }
 
 const normPhone = (v: string) => {
