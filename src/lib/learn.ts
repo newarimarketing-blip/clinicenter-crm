@@ -73,7 +73,7 @@ Regras invioláveis ao reescrever:
 Responda SOMENTE JSON: {"findings":[{"type":"funcionou"|"perdeu","pattern":"...","evidence":"quantas conversas / exemplo curto"}],"changes":["alteração em linguagem simples"],"rationale":"resumo em 2 frases","proposed_prompt":"script completo reescrito"}`;
   const user = `MÉTRICAS DA SEMANA:\n${JSON.stringify(metrics)}\n\nSCRIPT ATUAL:\n${current.prompt}\n\nCONVERSAS QUE AGENDARAM:\n${wonT.map((t) => `--- (${t.lead.specialty ?? "?"})\n${t.text}`).join("\n")}\n\nCONVERSAS DE QUEM AGENDOU MAS FALTOU (aprenda o que reduz faltas: confirmação, lembrete, clareza do horário/endereço):\n${noShowT.map((t) => `--- (${t.lead.specialty ?? "?"})\n${t.text}`).join("\n")}\n\nCONVERSAS PERDIDAS/PARADAS:\n${lostT.map((t) => `--- (${t.lead.specialty ?? "?"}, motivo: ${t.lead.lost_reason ?? "não informado"})\n${t.text}`).join("\n")}`;
 
-  const raw = await complete({ model: MODEL_LEARN(), maxTokens: 16000, system: sys, messages: [{ role: "user", content: user }] });
+  const raw = await complete({ model: MODEL_LEARN(), maxTokens: 16000, effort: "medium", system: sys, messages: [{ role: "user", content: user }] });
   const out = parseJsonObject<{
     findings: { type: "funcionou" | "perdeu"; pattern: string; evidence: string }[];
     changes: string[];

@@ -44,7 +44,7 @@ export async function buildFollowupText(n: 1 | 2, lead: Lead, history: Pick<Mess
     const convo = history.map((m) => `${m.role === "lead" ? "PACIENTE" : "MARCELIA"}: ${m.content}`).join("\n").slice(-1800);
     const out = await complete({
       model: MODEL_FAST(),
-      maxTokens: 160,
+      maxTokens: 3000,
       system:
         `Você é a Marcelia, recepcionista virtual da ${CLINIC.name}. O paciente parou de responder. Escreva UMA mensagem de WhatsApp de retomada, em português do Brasil, com 1 ou 2 frases curtas e tom humano e gentil.\n` +
             `Regras: retome o assunto real da conversa; ${n === 1 ? "faça uma pergunta leve ou ofereça ajuda" : "esta é a ÚLTIMA tentativa: deixe a porta aberta e diga que ele pode chamar quando quiser, sem pedir resposta"}; ` +
