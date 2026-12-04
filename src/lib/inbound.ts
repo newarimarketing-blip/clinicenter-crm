@@ -1,7 +1,7 @@
 import { admin } from "./supabase-admin";
 import { upsertLead, logEvent, updateLead } from "./leads";
 import { getMediaBase64 } from "./evolution";
-import { describeImage, transcribe } from "./openai";
+import { describeImage, transcribe } from "./llm";
 import { runAgent } from "./agent";
 import { CLINIC } from "./clinic-config";
 import { sleep } from "./time";
@@ -23,12 +23,14 @@ async function resolveContent(d: any): Promise<{ text: string; media: string | n
   const typed = m.conversation ?? m.extendedTextMessage?.text ?? "";
   if (m.audioMessage) {
     const b64 = m.base64 ?? d.message?.base64 ?? (await getMediaBase64(d.key.id));
-    return { text: b64 ? `[áudio] ${await transcribe(b64)}` : "[áudio não transcrito]", media: "audio" };
+    const heard = b64 ? await transcribe(b64) : null;
+    return { text: heard ? `[áudio] ${heard}` : "[o paciente mandou um áudio que não pôde ser ouvido; peça com gentileza que escreva a mensagem]", media: "audio" };
   }
   if (m.imageMessage) {
     const b64 = m.base64 ?? (await getMediaBase64(d.key.id));
     const caption = m.imageMessage.caption ? ` — legenda: ${m.imageMessage.caption}` : "";
-    return { text: `[imagem: ${b64 ? await describeImage(b64, m.imageMessage.mimetype) : "não analisada"}]${caption}`, media: "image" };
+    const desc = b64 ? await describeImage(b64, m.imageMessage.mimetype).catch(() => "não analisada") : "não analisada";
+    return { text: `[imagem: ${desc}]${caption}`, media: "image" };
   }
   return { text: typed, media: null };
 }

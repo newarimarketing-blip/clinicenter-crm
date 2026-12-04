@@ -1,5 +1,5 @@
 import { admin } from "./supabase-admin";
-import { openai } from "./openai";
+import { complete, MODEL_LEARN, parseJsonObject } from "./llm";
 import { activeScript } from "./agent";
 import { DEFAULT_SCRIPT } from "./default-script";
 import type { Lead, Message } from "./types";
@@ -73,18 +73,13 @@ Regras invioláveis ao reescrever:
 Responda SOMENTE JSON: {"findings":[{"type":"funcionou"|"perdeu","pattern":"...","evidence":"quantas conversas / exemplo curto"}],"changes":["alteração em linguagem simples"],"rationale":"resumo em 2 frases","proposed_prompt":"script completo reescrito"}`;
   const user = `MÉTRICAS DA SEMANA:\n${JSON.stringify(metrics)}\n\nSCRIPT ATUAL:\n${current.prompt}\n\nCONVERSAS QUE AGENDARAM:\n${wonT.map((t) => `--- (${t.lead.specialty ?? "?"})\n${t.text}`).join("\n")}\n\nCONVERSAS DE QUEM AGENDOU MAS FALTOU (aprenda o que reduz faltas: confirmação, lembrete, clareza do horário/endereço):\n${noShowT.map((t) => `--- (${t.lead.specialty ?? "?"})\n${t.text}`).join("\n")}\n\nCONVERSAS PERDIDAS/PARADAS:\n${lostT.map((t) => `--- (${t.lead.specialty ?? "?"}, motivo: ${t.lead.lost_reason ?? "não informado"})\n${t.text}`).join("\n")}`;
 
-  const res = await openai().chat.completions.create({
-    model: process.env.LEARN_MODEL || "gpt-4.1",
-    response_format: { type: "json_object" },
-    temperature: 0.3,
-    messages: [{ role: "system", content: sys }, { role: "user", content: user }],
-  });
-  const out = JSON.parse(res.choices[0].message.content ?? "{}") as {
+  const raw = await complete({ model: MODEL_LEARN(), maxTokens: 16000, system: sys, messages: [{ role: "user", content: user }] });
+  const out = parseJsonObject<{
     findings: { type: "funcionou" | "perdeu"; pattern: string; evidence: string }[];
     changes: string[];
     rationale: string;
     proposed_prompt: string;
-  };
+  }>(raw);
   const base = current.prompt || DEFAULT_SCRIPT;
   if (!out.proposed_prompt || out.proposed_prompt.length < base.length * 0.6 || out.proposed_prompt.length > base.length * 1.5) {
     return { status: "skipped", reason: "proposta fora do tamanho esperado; descartada por segurança" };

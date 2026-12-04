@@ -50,14 +50,14 @@ export async function pendingCount(): Promise<number> {
 }
 
 function explainAgentError(e: string): Issue {
-  if (/429|credit|quota|billing/i.test(e))
+  if (/429|credit|quota|billing|rate.?limit|overloaded/i.test(e))
     return {
       level: "critico",
       title: "A Marcelia está sem créditos de IA",
-      detail: "A conta da OpenAI ficou sem saldo, então nenhuma mensagem está sendo respondida automaticamente. Adicione créditos em platform.openai.com → Settings → Billing. Enquanto isso, responda os pacientes pela tela Conversas.",
+      detail: "A conta da Anthropic (Claude) ficou sem saldo ou atingiu o limite, então nenhuma mensagem está sendo respondida automaticamente. Adicione créditos em console.anthropic.com → Billing. Enquanto isso, responda os pacientes pela tela Conversas.",
     };
-  if (/401|invalid api key|incorrect api key/i.test(e))
-    return { level: "critico", title: "Chave da OpenAI inválida", detail: "A chave OPENAI_API_KEY configurada na Vercel foi recusada. A Marcelia não consegue responder até ela ser trocada." };
+  if (/401|invalid.{0,10}api.?key|incorrect api key|authentication/i.test(e))
+    return { level: "critico", title: "Chave da IA inválida", detail: "A chave ANTHROPIC_API_KEY configurada na Vercel foi recusada. A Marcelia não consegue responder até ela ser trocada." };
   if (/Evolution|sendText/i.test(e))
     return { level: "critico", title: "A Marcelia não conseguiu enviar a resposta", detail: "O WhatsApp recusou o envio. Confira a conexão em Configurações → WhatsApp.", href: "/configuracoes?aba=whatsapp", cta: "Ver WhatsApp" };
   return { level: "atencao", title: "A Marcelia teve um erro ao responder", detail: e.slice(0, 180) };
@@ -123,7 +123,7 @@ export async function systemHealth(): Promise<Health> {
   if (wa.whatsapp === "nao_configurado")
     issues.push({ level: "critico", title: "WhatsApp não configurado", detail: "Faltam EVOLUTION_BASE_URL e EVOLUTION_API_KEY na Vercel." });
   if (agent) issues.push(agent);
-  if (!process.env.OPENAI_API_KEY) issues.push({ level: "critico", title: "IA sem chave configurada", detail: "Falta OPENAI_API_KEY na Vercel." });
+  if (!process.env.ANTHROPIC_API_KEY) issues.push({ level: "critico", title: "IA sem chave configurada", detail: "Falta ANTHROPIC_API_KEY na Vercel (chave da Anthropic/Claude). Sem ela a Marcelia não responde." });
   if (calFail.length)
     issues.push({
       level: "atencao",
