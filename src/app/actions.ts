@@ -387,3 +387,20 @@ export async function saveLeadNotes(leadId: string, formData: FormData) {
   await ctx.db.from("leads").update({ notes: notes || null }).eq("id", leadId);
   revalidatePath("/funil");
 }
+
+/** Define quem a Marcelia atende agora: todos os profissionais ativos ou só os escolhidos. Só o gestor. */
+export async function saveAiScope(mode: "geral" | "selecionados", keys: string[]): Promise<{ ok: boolean; error?: string }> {
+  const ctx = await requireUser();
+  if (!ctx) return { ok: false, error: "Modo demonstração: nada é salvo." };
+  const me = await currentMe();
+  if (me.role !== "gestor") return { ok: false, error: "Somente o gestor pode mudar o atendimento da Marcelia." };
+  if (mode !== "geral" && mode !== "selecionados") return { ok: false, error: "Opção inválida." };
+  const active = new Set((await getClinicSettings()).professionals.map((p) => p.key));
+  const clean = [...new Set(keys)].filter((k) => active.has(k));
+  if (mode === "selecionados" && !clean.length) return { ok: false, error: "Escolha pelo menos um profissional." };
+  const { error } = await ctx.db.from("clinic_settings").upsert({ key: "ai_scope", value: { mode, keys: clean }, updated_at: new Date().toISOString(), updated_by: ctx.user.id });
+  if (error) return { ok: false, error: error.message };
+  invalidateClinicSettings();
+  revalidatePath("/");
+  return { ok: true };
+}
