@@ -36,7 +36,34 @@ export type ClinicSettings = {
   services: Service[];
   /** especialidades conhecidas (profissionais + serviços + padrão) */
   specialties: string[];
+  /** quem a Marcelia (atendimento 24 h) oferece agora: todos ou só alguns profissionais */
+  aiScope: AiScope;
 };
+
+export type AiScope = { mode: "geral" | "selecionados"; keys: string[] };
+const aiScopeSchema = z.object({ mode: z.enum(["geral", "selecionados"]), keys: z.array(z.string()).max(100) });
+
+/**
+ * Configuração vista pela Marcelia: no modo "selecionados" ela só conhece, oferece e agenda os profissionais
+ * escolhidos (o restante do sistema continua vendo todos). Se nenhum escolhido estiver ativo, volta ao geral.
+ */
+export function scopeForAgent(cfg: ClinicSettings): ClinicSettings & { focused: boolean } {
+  if (cfg.aiScope.mode !== "selecionados") return { ...cfg, focused: false };
+  const keys = new Set(cfg.aiScope.keys);
+  const professionals = cfg.professionals.filter((p) => keys.has(p.key));
+  if (!professionals.length) return { ...cfg, focused: false };
+  const specs = new Set(professionals.map((p) => p.specialty.toLowerCase()));
+  const services = cfg.services.filter((x) => (x.professional_key ? keys.has(x.professional_key) : !!x.specialty && specs.has(x.specialty.toLowerCase())));
+  const act = services.filter((x) => x.active);
+  return {
+    ...cfg,
+    professionals,
+    services,
+    prices: cfg.tables.services && act.length ? act.map((x) => serviceLine(x, professionals)) : cfg.prices,
+    specialties: [...specs],
+    focused: true,
+  };
+}
 
 export const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const windowSchema = z.tuple([z.string().regex(HM), z.string().regex(HM)]).refine(([a, b]) => a < b, "início deve ser antes do fim");
@@ -62,6 +89,7 @@ export const defaults = (): ClinicSettings => ({
   professionalsAll: PROFESSIONALS.map((p) => ({ ...p, active: true })),
   services: [],
   specialties: [...BASE_SPECIALTIES],
+  aiScope: { mode: "geral", keys: [] },
 });
 
 const scheduleSchema = z.record(z.string().regex(/^[0-6]$/), z.array(windowSchema).max(4));
@@ -156,6 +184,9 @@ export async function getClinicSettings(): Promise<ClinicSettings> {
           } else if (row.key === "prices") {
             const p = pricesSchema.safeParse(row.value);
             if (p.success) { out.prices = p.data; out.custom.prices = true; }
+          } else if (row.key === "ai_scope") {
+            const p = aiScopeSchema.safeParse(row.value);
+            if (p.success) out.aiScope = p.data;
           } else if (row.key === "professionals") {
             const p = professionalsSchema.safeParse(row.value);
             if (p.success) { out.professionals = mergeProfessionals(p.data); out.custom.professionals = true; }

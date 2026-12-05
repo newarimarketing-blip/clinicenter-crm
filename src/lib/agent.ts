@@ -7,7 +7,7 @@ import { splitMessage } from "./split";
 import { DEFAULT_SCRIPT } from "./default-script";
 import { CLINIC, factsBlock, STAGES } from "./clinic-config";
 import { activeAppointment, cancelById, cancelLatest, confirmAppointment, createAppointment, freeSlots, resolveSlot, upcomingAppointments } from "./agenda";
-import { areasBlock, areasSentence, getClinicSettings, guidanceBlock, type ClinicSettings } from "./clinic-settings";
+import { areasBlock, areasSentence, getClinicSettings, guidanceBlock, scopeForAgent, type ClinicSettings } from "./clinic-settings";
 import { advanceStage, logEvent, updateLead } from "./leads";
 import { fmtDateTime, todayLabel } from "./time";
 import { absenceNotices } from "./absences";
@@ -274,7 +274,8 @@ export async function runAgent(leadId: string): Promise<void> {
   const history = ((hist ?? []) as Message[]).reverse();
   const script = await activeScript();
 
-  const cfg = await getClinicSettings(); // preços, grades e convênios editados no CRM (com fallback)
+  // preços, grades e convênios editados no CRM; no modo "selecionados" só os profissionais escolhidos no Painel
+  const cfg = scopeForAgent(await getClinicSettings());
   const ctx: Ctx = { lead: leadRow as Lead, handoff: false, cfg };
   const lead = ctx.lead;
   const system =
@@ -322,9 +323,16 @@ export async function runAgent(leadId: string): Promise<void> {
     input_schema: t.function.parameters as Anthropic.Tool.InputSchema,
   }));
   // Áreas atuais ficam no FIM do prompt (maior peso) e valem mesmo que o histórico tenha listado outras áreas.
+  const single = new Set(cfg.professionals.map((p) => p.specialty.trim().toLowerCase())).size === 1;
+  const askArea = single ? `Posso te ajudar a agendar uma consulta de ${areasSentence(cfg)}?` : `Em qual área você precisa de ajuda: ${areasSentence(cfg)}?`;
+  const focusBlock = cfg.focused
+    ? `\n\n# ATENDIMENTO AUTOMÁTICO RESTRITO (decisão da clínica, vale agora)\nNeste momento você só oferece e agenda: ${cfg.professionals.map((p) => `${p.name} (${p.specialty})`).join("; ")}. ` +
+      `Se o paciente pedir outra especialidade ou outro profissional (ou quiser remarcar uma consulta com quem não está nesta lista), diga com gentileza que para esse atendimento a equipe da Clinicenter vai falar com ele pessoalmente por aqui em breve, chame transferir_humano com o motivo (ex.: "quer fisioterapia") e não ofereça horários nem cite outros profissionais. Nunca diga que a clínica não tem a especialidade.`
+    : "";
   const areasPrompt =
+    focusBlock +
     `\n\n# ÁREAS ATENDIDAS HOJE (fonte de verdade para saudação e triagem)\n${areasBlock(cfg)}\n` +
-    `BOAS-VINDAS (sempre): em toda saudação, seja o paciente novo ou antigo, conhecido ou não no CRM, e mesmo que o CRM já traga uma especialidade, apresente-se e liste as especialidades atuais exatamente assim: "Em qual área você precisa de ajuda: ${areasSentence(cfg)}?". ` +
+    `BOAS-VINDAS (sempre): em toda saudação, seja o paciente novo ou antigo, conhecido ou não no CRM, e mesmo que o CRM já traga uma especialidade, apresente-se e pergunte exatamente assim: "${askArea}". ` +
     `Na saudação cite SOMENTE as especialidades, nunca o nome de nenhum profissional (os nomes só aparecem depois, ao oferecer horários). Só pule a lista se a mensagem do paciente já disser a especialidade desejada. ` +
     `Esta lista é a ÚNICA válida agora: ignore listas diferentes que apareçam em mensagens anteriores desta conversa ou no roteiro, pois a clínica atualizou suas áreas.`;
   const systemPrompt = system + apptBlock + absenceBlock + offerBlock + waitBlock + areasPrompt;
@@ -333,7 +341,7 @@ export async function runAgent(leadId: string): Promise<void> {
   const lastIn = [...history].reverse().find((m) => m.role === "lead")?.content ?? "";
   let reply =
     isGreetingOnly(lastIn) && cfg.professionals.length
-      ? `${periodGreeting()}! Aqui é a Marcelia da Clinicenter. Em qual área você precisa de ajuda: ${areasSentence(cfg)}?` +
+      ? `${periodGreeting()}! Aqui é a Marcelia da Clinicenter. ${askArea}` +
         (upcoming.length ? ` Se for sobre a sua consulta com ${upcoming[0].professional} (${fmtDateTime(upcoming[0].starts_at)}), é só me dizer.` : "")
       : "";
 

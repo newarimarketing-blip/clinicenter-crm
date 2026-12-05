@@ -7,6 +7,10 @@ import { AnswerPending } from "@/components/AnswerPending";
 import { isPaused, relTime, timeHM } from "@/lib/format";
 import { systemHealth } from "@/lib/health";
 import { todaySchedule } from "@/lib/today";
+import { getClinicSettings } from "@/lib/clinic-settings";
+import { calendarId } from "@/lib/agenda";
+import { currentMe } from "@/lib/roles";
+import { AiScopeSwitch } from "@/components/AiScopeSwitch";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +35,7 @@ function Stat({ label, value, hint, href, tone }: { label: string; value: string
 }
 
 export default async function Painel() {
-  const [all, appts, health, today] = await Promise.all([getLeads(), getAppointments(), systemHealth(), todaySchedule()]);
+  const [all, appts, health, today, cfg, me] = await Promise.all([getLeads(), getAppointments(), systemHealth(), todaySchedule(), getClinicSettings(), currentMe()]);
   const since = Date.now() - 30 * 86400e3;
   const leads = all.filter((l) => +new Date(l.created_at) >= since);
   const won = leads.filter((l) => l.stage === "agendado" || l.stage === "compareceu");
@@ -97,6 +101,13 @@ export default async function Painel() {
           </ul>
         </section>
       )}
+
+      <AiScopeSwitch
+        mode={cfg.aiScope.mode}
+        keys={cfg.aiScope.keys}
+        profs={cfg.professionals.map((p) => ({ key: p.key, name: p.name, specialty: p.specialty, hasCal: !!calendarId(p) }))}
+        canEdit={me.role === "gestor"}
+      />
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Consultas hoje" value={today.items.length} hint={upcoming.length ? `${upcoming.length} ainda por acontecer` : "nenhuma pela frente"} href="/agenda" />
