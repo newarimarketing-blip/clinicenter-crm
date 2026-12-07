@@ -251,6 +251,58 @@ function periodGreeting(): string {
   return h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
 }
 
+/** Primeiro nome do WhatsApp, só se parecer um nome de verdade ("Maria Clara" -> "Maria"; "~Mãe do Pedro 💙" -> ""). */
+function firstName(raw: string | null): string {
+  const w = (raw ?? "").replace(/[^\p{L}\s'-]/gu, " ").trim().split(/\s+/)[0] ?? "";
+  if (w.length < 2 || w.length > 20 || /^(dr|dra|sr|sra|mae|mãe|pai|tia|tio|wpp|whats|prof|ocupado|clinica|clínica|loja|empresa)$/i.test(w)) return "";
+  return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+}
+
+const pick = <T,>(xs: T[]): T => xs[Math.floor(Math.random() * xs.length)];
+
+/**
+ * Abertura humana para quando o paciente só cumprimenta ("oi", "bom dia"): duas mensagens curtas,
+ * com o nome quando houver e frases que variam, para não soar como robô.
+ * Cada parte vira uma mensagem separada no WhatsApp.
+ */
+function humanGreeting(cfg: ClinicSettings, leadName: string | null): string[] {
+  const g = periodGreeting();
+  const n = firstName(leadName);
+  const hi = n ? `${g}, ${n}!` : `${g}!`;
+  const areas = [...new Set(cfg.professionals.map((p) => p.specialty.trim().toLowerCase()))];
+  const intro = pick([
+    `${hi} Tudo bem? Aqui é a Marcelia, da Clinicenter 😊`,
+    `${hi} Que bom receber sua mensagem. Eu sou a Marcelia, da Clinicenter 😊`,
+    `${n ? `Olá, ${n}` : "Olá"}, ${g.toLowerCase()}! Eu sou a Marcelia e vou te atender aqui na Clinicenter 😊`,
+  ]);
+  if (areas.length === 1) {
+    const a = areas[0];
+    const kids = a === "pediatria";
+    return [
+      intro,
+      pick(
+        kids
+          ? [
+              "Me conta, como posso te ajudar? Se for para marcar uma consulta para o seu pequeno com a nossa pediatra, eu já vejo os horários pra você.",
+              "É para agendar uma consulta de pediatria? Me fala um pouquinho de quem vai ser atendido que eu te ajudo a achar o melhor horário.",
+              "Em que posso te ajudar hoje? Se for consulta com a nossa pediatra, eu cuido de tudo por aqui.",
+            ]
+          : [
+              `Me conta, como posso te ajudar? Se for para marcar uma consulta de ${a}, eu já vejo os horários pra você.`,
+              `Em que posso te ajudar hoje? Se for consulta de ${a}, eu cuido de tudo por aqui.`,
+            ],
+      ),
+    ];
+  }
+  return [
+    intro,
+    pick([
+      `Me conta, como posso te ajudar hoje? Aqui a gente atende ${areasSentence(cfg).replace(" ou ", " e ").toLowerCase()}.`,
+      `Em que posso te ajudar? Se quiser, me diz qual especialidade você procura (${areasSentence(cfg).toLowerCase()}) que eu já vejo os horários.`,
+    ]),
+  ];
+}
+
 /** Histórico no formato da Anthropic: papéis alternados e começando pelo paciente. */
 function toChat(history: Message[]): ChatTurn[] {
   const out: ChatTurn[] = [];
@@ -332,18 +384,20 @@ export async function runAgent(leadId: string): Promise<void> {
   const areasPrompt =
     focusBlock +
     `\n\n# ÁREAS ATENDIDAS HOJE (fonte de verdade para saudação e triagem)\n${areasBlock(cfg)}\n` +
-    `BOAS-VINDAS (sempre): em toda saudação, seja o paciente novo ou antigo, conhecido ou não no CRM, e mesmo que o CRM já traga uma especialidade, apresente-se e pergunte exatamente assim: "${askArea}". ` +
+    `BOAS-VINDAS: na primeira resposta de uma conversa (ou quando o paciente voltar só cumprimentando), seja calorosa como uma boa recepcionista: cumprimente (bom dia/boa tarde/boa noite), use o primeiro nome se souber, apresente-se como Marcelia da Clinicenter e pergunte como pode ajudar, citando de forma natural o que a clínica atende agora (${askArea.replace(/\?$/, "")}). Fale como gente, não como menu; mensagens curtas, sem listas. ` +
     `Na saudação cite SOMENTE as especialidades, nunca o nome de nenhum profissional (os nomes só aparecem depois, ao oferecer horários). Só pule a lista se a mensagem do paciente já disser a especialidade desejada. ` +
     `Esta lista é a ÚNICA válida agora: ignore listas diferentes que apareçam em mensagens anteriores desta conversa ou no roteiro, pois a clínica atualizou suas áreas.`;
   const systemPrompt = system + apptBlock + absenceBlock + offerBlock + waitBlock + areasPrompt;
   const messages: Anthropic.MessageParam[] = toChat(history);
   // Saudação determinística: só especialidades ativas, nunca nomes de profissionais (vale para lead novo ou antigo).
   const lastIn = [...history].reverse().find((m) => m.role === "lead")?.content ?? "";
-  let reply =
-    isGreetingOnly(lastIn) && cfg.professionals.length
-      ? `${periodGreeting()}! Aqui é a Marcelia da Clinicenter. ${askArea}` +
-        (upcoming.length ? ` Se for sobre a sua consulta com ${upcoming[0].professional} (${fmtDateTime(upcoming[0].starts_at)}), é só me dizer.` : "")
-      : "";
+  let reply = "";
+  let parts: string[] | null = null; // abertura humana: mensagens separadas
+  if (isGreetingOnly(lastIn) && cfg.professionals.length) {
+    parts = humanGreeting(cfg, lead.name);
+    if (upcoming.length) parts.push(`Se for sobre a sua consulta com ${upcoming[0].professional} (${fmtDateTime(upcoming[0].starts_at)}), é só me dizer.`);
+    reply = parts.join("\n\n");
+  }
 
   for (let step = 0; !reply && step < MAX_STEPS; step++) {
     const res = await anthropic().messages.create({
@@ -377,7 +431,7 @@ export async function runAgent(leadId: string): Promise<void> {
 
   if (!reply) throw new Error("agente sem resposta final");
 
-  for (const part of splitMessage(reply)) {
+  for (const part of parts ?? splitMessage(reply)) {
     const waId = await sendText(lead.phone, part, typingDelay(part));
     await db.from("messages").insert({ lead_id: leadId, role: "ia", content: part, wa_id: waId ?? null, processed: true, script_version_id: script.id });
   }
