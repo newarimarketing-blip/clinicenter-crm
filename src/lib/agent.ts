@@ -157,6 +157,9 @@ async function alertTeam(text: string) {
 
 type Ctx = { lead: Lead; handoff: boolean; cfg: ClinicSettings };
 
+/** "88 99660-8355" -> "5588996608355" */
+const waNumber = (v: string) => { const d = v.replace(/\D/g, ""); return d.length === 10 || d.length === 11 ? `55${d}` : d; };
+
 async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown> {
   const args = JSON.parse(rawArgs || "{}");
   const p = args.calendar_hint ? ctx.cfg.professionals.find((x) => x.key === args.calendar_hint) : undefined;
@@ -225,6 +228,19 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
       if (patch.stage === "agendado" || patch.stage === "compareceu") delete patch.stage;
       ctx.lead = await updateLead(ctx.lead, patch);
       return { ok: true };
+    }
+    case "encaminhar_recepcao": {
+      // modo "só alguns profissionais": outras áreas vão para a recepção, sem pausar a Marcelia
+      const ref = ctx.cfg.aiScope.referral;
+      if (!ref?.phone) return { erro: "sem número de encaminhamento; use transferir_humano" };
+      await logEvent(ctx.lead.id, "referred", { area: args.area, to: ref.name });
+      const patient = ctx.lead.patient_name ?? ctx.lead.name ?? "Paciente";
+      await sendText(
+        waNumber(ref.phone),
+        `📋 Novo contato encaminhado pela Marcelia\n${patient} — wa.me/${ctx.lead.phone}\nProcura: ${args.area}${args.detalhe ? `\nDetalhe: ${args.detalhe}` : ""}`,
+        500,
+      ).catch(() => {});
+      return { ok: true, diga_ao_paciente: `quem cuida disso é a ${ref.name}, da recepção da Clinicenter, pelo WhatsApp ${ref.phone}`, observacao: "a recepção já foi avisada deste contato" };
     }
     case "transferir_humano": {
       const until = new Date(Date.now() + CLINIC.humanPauseHours * 3600e3).toISOString();
@@ -374,12 +390,21 @@ export async function runAgent(leadId: string): Promise<void> {
     description: t.function.description,
     input_schema: t.function.parameters as Anthropic.Tool.InputSchema,
   }));
+  const referral = cfg.focused ? cfg.aiScope.referral : undefined;
+  if (referral?.phone)
+    tools.push({
+      name: "encaminhar_recepcao",
+      description: "Encaminha para a recepção um paciente que procura uma especialidade/profissional fora do atendimento automático atual. Avisa a recepção com o contato do paciente e devolve o que dizer a ele.",
+      input_schema: { type: "object", properties: { area: { type: "string", description: "o que o paciente procura (ex.: nutrição, psicologia, Dr. Gledson)" }, detalhe: { type: "string", description: "resumo curto do pedido, se houver" } }, required: ["area"] },
+    });
   // Áreas atuais ficam no FIM do prompt (maior peso) e valem mesmo que o histórico tenha listado outras áreas.
   const single = new Set(cfg.professionals.map((p) => p.specialty.trim().toLowerCase())).size === 1;
   const askArea = single ? `Posso te ajudar a agendar uma consulta de ${areasSentence(cfg)}?` : `Em qual área você precisa de ajuda: ${areasSentence(cfg)}?`;
   const focusBlock = cfg.focused
     ? `\n\n# ATENDIMENTO AUTOMÁTICO RESTRITO (decisão da clínica, vale agora)\nNeste momento você só oferece e agenda: ${cfg.professionals.map((p) => `${p.name} (${p.specialty})`).join("; ")}. ` +
-      `Se o paciente pedir outra especialidade ou outro profissional (ou quiser remarcar uma consulta com quem não está nesta lista), diga com gentileza que para esse atendimento a equipe da Clinicenter vai falar com ele pessoalmente por aqui em breve, chame transferir_humano com o motivo (ex.: "quer fisioterapia") e não ofereça horários nem cite outros profissionais. Nunca diga que a clínica não tem a especialidade.`
+      (referral?.phone
+        ? `Se o paciente procurar outra especialidade ou outro profissional (ou quiser remarcar uma consulta com quem não está nesta lista): chame encaminhar_recepcao com a área e responda com carinho, em 1 ou 2 frases, que quem cuida desse atendimento é a ${referral.name}, da nossa recepção, pelo WhatsApp ${referral.phone}, e que ela já foi avisada e pode chamá-lo também. Não ofereça horários de outras áreas nem cite outros profissionais, não diga que a clínica não tem a especialidade e continue disponível caso ele também precise de ${[...new Set(cfg.professionals.map((p) => p.specialty))].join("/")}. Não use transferir_humano para esse caso.`
+        : `Se o paciente pedir outra especialidade ou outro profissional (ou quiser remarcar uma consulta com quem não está nesta lista), diga com gentileza que para esse atendimento a equipe da Clinicenter vai falar com ele pessoalmente por aqui em breve, chame transferir_humano com o motivo (ex.: "quer fisioterapia") e não ofereça horários nem cite outros profissionais. Nunca diga que a clínica não tem a especialidade.`)
     : "";
   const areasPrompt =
     focusBlock +
