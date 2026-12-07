@@ -3,16 +3,27 @@ const base = () => process.env.EVOLUTION_BASE_URL!.replace(/\/$/, "");
 const instance = () => process.env.EVOLUTION_INSTANCE || "clinicenter";
 const headers = () => ({ "Content-Type": "application/json", apikey: process.env.EVOLUTION_API_KEY! });
 
-/** Envia texto. `delay` faz o WhatsApp mostrar "digitando…" pelo tempo informado. Retorna o id da mensagem. */
+/** Envia texto. `delay` faz o WhatsApp mostrar "digitando…" pelo tempo informado. Retorna o id da mensagem.
+ *  Se a conexão com o WhatsApp oscilar (Connection Closed, 1006, erro 5xx), tenta de novo mais 2 vezes. */
 export async function sendText(number: string, text: string, delay = 1200): Promise<string | undefined> {
-  const r = await fetch(`${base()}/message/sendText/${instance()}`, {
-    method: "POST",
-    headers: headers(),
-    body: JSON.stringify({ number, text, delay, linkPreview: false }),
-  });
-  if (!r.ok) throw new Error(`Evolution sendText ${r.status}: ${await r.text()}`);
-  const j = (await r.json()) as { key?: { id?: string } };
-  return j.key?.id;
+  const transient = (status: number, body: string) => status >= 500 || /connection closed|1006|timed? ?out|not connected|reconnect/i.test(body);
+  let lastErr = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, attempt * 3000)); // 3 s, depois 6 s
+    const r = await fetch(`${base()}/message/sendText/${instance()}`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ number, text, delay, linkPreview: false }),
+    }).catch((e) => ({ ok: false, status: 599, text: async () => String(e) }) as unknown as Response);
+    if (r.ok) {
+      const j = (await r.json()) as { key?: { id?: string } };
+      return j.key?.id;
+    }
+    const body = await r.text();
+    lastErr = `Evolution sendText ${r.status}: ${body}`;
+    if (!transient(r.status, body)) break;
+  }
+  throw new Error(lastErr);
 }
 
 export async function getMediaBase64(messageId: string): Promise<string | undefined> {
