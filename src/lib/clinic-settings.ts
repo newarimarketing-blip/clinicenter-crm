@@ -40,8 +40,13 @@ export type ClinicSettings = {
   aiScope: AiScope;
 };
 
-export type AiScope = { mode: "geral" | "selecionados"; keys: string[] };
-const aiScopeSchema = z.object({ mode: z.enum(["geral", "selecionados"]), keys: z.array(z.string()).max(100) });
+/** referral: para quem a Marcelia encaminha pedidos de outras áreas no modo "selecionados" (ex.: recepção). */
+export type AiScope = { mode: "geral" | "selecionados"; keys: string[]; referral?: { name: string; phone: string } };
+const aiScopeSchema = z.object({
+  mode: z.enum(["geral", "selecionados"]),
+  keys: z.array(z.string()).max(100),
+  referral: z.object({ name: z.string().max(40), phone: z.string().max(20) }).optional(),
+});
 
 /**
  * Configuração vista pela Marcelia: no modo "selecionados" ela só conhece, oferece e agenda os profissionais

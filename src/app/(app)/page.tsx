@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getAppointments, getLeads } from "@/lib/data";
-import { STAGES, STAGE_LABEL } from "@/lib/clinic-config";
+import { CLINIC, STAGES, STAGE_LABEL } from "@/lib/clinic-config";
 import { Bar, SpecialtyChip, StageChip } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { AnswerPending } from "@/components/AnswerPending";
@@ -105,6 +105,8 @@ export default async function Painel() {
       <AiScopeSwitch
         mode={cfg.aiScope.mode}
         keys={cfg.aiScope.keys}
+        referral={cfg.aiScope.referral}
+        defaultPhone={CLINIC.phone}
         profs={cfg.professionals.map((p) => ({ key: p.key, name: p.name, specialty: p.specialty, hasCal: !!calendarId(p) }))}
         canEdit={me.role === "gestor"}
       />
