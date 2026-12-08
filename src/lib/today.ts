@@ -32,7 +32,7 @@ export async function todaySchedule(): Promise<{ items: TodayItem[]; calErrors: 
     .filter((a) => a.status !== "cancelado" && a.status !== "remarcado")
     .map((a) => ({
       id: a.id, start: +new Date(a.starts_at), end: +new Date(a.ends_at), profName: nameOf(a.calendar_hint),
-      title: a.leads?.patient_name ?? a.leads?.name ?? a.leads?.phone ?? "Paciente", status: a.status, confirmed: !!a.confirmed_at, leadId: a.leads?.id, source: "sistema",
+      title: a.patient_name ?? a.leads?.patient_name ?? a.leads?.name ?? a.leads?.phone ?? "Paciente", status: a.status, confirmed: !!a.confirmed_at, leadId: a.leads?.id, source: "sistema",
     }));
   const calErrors: string[] = [];
   if (!isDemo) {

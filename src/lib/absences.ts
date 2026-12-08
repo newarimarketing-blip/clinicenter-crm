@@ -38,7 +38,7 @@ export async function registerAbsence(opts: { professionalKey: string; from: str
 
   const { data: appts } = await db
     .from("appointments")
-    .select("id,professional,calendar_hint,starts_at,gcal_event_id,lead_id,leads(phone,name,patient_name)")
+    .select("id,professional,calendar_hint,starts_at,gcal_event_id,lead_id,patient_name,leads(phone,name,patient_name)")
     .eq("calendar_hint", professionalKey)
     .eq("status", "agendado")
     .gte("starts_at", `${from}T00:00:00-03:00`)
@@ -47,10 +47,10 @@ export async function registerAbsence(opts: { professionalKey: string; from: str
 
   let notified = 0;
   const failed: string[] = [];
-  for (const a of (appts ?? []) as unknown as { id: string; professional: string; calendar_hint: string; starts_at: string; gcal_event_id: string | null; lead_id: string; leads: { phone: string; name: string | null; patient_name: string | null } | null }[]) {
+  for (const a of (appts ?? []) as unknown as { id: string; professional: string; calendar_hint: string; starts_at: string; gcal_event_id: string | null; lead_id: string; patient_name: string | null; leads: { phone: string; name: string | null; patient_name: string | null } | null }[]) {
     await cancelById(a, "remarcado", false); // a vaga fica livre, mas o dia está bloqueado: não oferece à lista de espera
     const lead = a.leads;
-    const who = lead?.patient_name ?? lead?.name ?? "Paciente";
+    const who = a.patient_name ?? lead?.patient_name ?? lead?.name ?? "Paciente";
     await logEvent(a.lead_id, "professional_absence", { professional: profName, professional_key: professionalKey, starts_at: a.starts_at, reason, by });
     if (!opts.notify || !lead?.phone) { if (opts.notify) failed.push(`${who} (sem telefone)`); continue; }
     const first = (lead.name ?? lead.patient_name ?? "").trim().split(/\s+/)[0];
@@ -58,7 +58,7 @@ export async function registerAbsence(opts: { professionalKey: string; from: str
     const day = when.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", timeZone: "America/Fortaleza" });
     const hm = when.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Fortaleza" });
     const text =
-      `${first ? `Oi, ${first}!` : "Oi!"} Aqui é a Marcelia da Clinicenter. Infelizmente ${profName} não poderá atender ${day} às ${hm}${reason ? ` (${reason})` : ""}, e por isso sua consulta foi desmarcada. Peço desculpas pelo transtorno! 💙 ` +
+      `${first ? `Oi, ${first}!` : "Oi!"} Aqui é a Marcelia da Clinicenter. Infelizmente ${profName} não poderá atender ${day} às ${hm}${reason ? ` (${reason})` : ""}, e por isso ${a.patient_name && first && !a.patient_name.toLowerCase().startsWith(first.toLowerCase()) ? `a consulta de ${a.patient_name}` : "sua consulta"} foi desmarcada. Peço desculpas pelo transtorno! 💙 ` +
       `Posso te passar outros horários para reagendar? É só me responder aqui que eu já te mostro as opções.`;
     try {
       const waId = await sendText(lead.phone, text, 1500);

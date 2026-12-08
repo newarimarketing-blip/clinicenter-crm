@@ -4,6 +4,8 @@ import { getClinicSettings } from "@/lib/clinic-settings";
 import { StageChip, SpecialtyChip } from "@/components/ui";
 import { initials, phoneFmt, relTime } from "@/lib/format";
 import { createClient } from "@/app/clientes-actions";
+import { patientsByLead } from "@/lib/patients";
+import { isDemo } from "@/lib/supabase-server";
 
 export const dynamic = "force-dynamic";
 const input = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm";
@@ -11,11 +13,11 @@ const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCa
 
 export default async function Clientes({ searchParams }: { searchParams: Promise<{ q?: string; erro?: string }> }) {
   const { q, erro } = await searchParams;
-  const [all, cfg] = await Promise.all([getLeads(), getClinicSettings()]);
+  const [all, cfg, pats] = await Promise.all([getLeads(), getClinicSettings(), isDemo ? Promise.resolve(new Map<string, string[]>()) : patientsByLead()]);
   const term = norm(q ?? "").trim();
   const digits = (q ?? "").replace(/\D/g, "");
   const list = term
-    ? all.filter((l) => norm(`${l.name ?? ""} ${l.patient_name ?? ""} ${l.email ?? ""} ${l.insurance ?? ""}`).includes(term) || (digits.length >= 3 && l.phone.includes(digits)))
+    ? all.filter((l) => norm(`${l.name ?? ""} ${l.patient_name ?? ""} ${(pats.get(l.id) ?? []).join(" ")} ${l.email ?? ""} ${l.insurance ?? ""}`).includes(term) || (digits.length >= 3 && l.phone.includes(digits)))
     : all;
 
   return (
@@ -39,6 +41,7 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
           <label className="block text-xs text-muted">Nome<input name="name" required className={`${input} mt-1`} /></label>
           <label className="block text-xs text-muted">WhatsApp (com DDD)<input name="phone" required inputMode="tel" placeholder="88 99999-0000" className={`${input} mt-1`} /></label>
           <label className="block text-xs text-muted">Nome do paciente (se diferente)<input name="patient_name" className={`${input} mt-1`} /></label>
+          <p className="text-xs text-muted sm:col-span-2">Se o WhatsApp já estiver cadastrado, o paciente é acrescentado ao mesmo contato (ex.: irmãos com o número da mãe).</p>
           <label className="block text-xs text-muted">E-mail<input name="email" type="email" className={`${input} mt-1`} /></label>
           <label className="block text-xs text-muted">Convênio<input name="insurance" placeholder="particular, Unimed…" className={`${input} mt-1`} /></label>
           <label className="block text-xs text-muted">Especialidade
@@ -61,7 +64,7 @@ export default async function Clientes({ searchParams }: { searchParams: Promise
               <Link href={`/clientes/${l.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-black/[0.03]">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">{initials(l.name ?? l.patient_name)}</div>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium">{l.name ?? l.patient_name ?? "Sem nome"} {l.patient_name && l.name && l.patient_name !== l.name && <span className="font-normal text-muted">· paciente: {l.patient_name}</span>}</div>
+                  <div className="truncate text-sm font-medium">{l.name ?? l.patient_name ?? "Sem nome"} {(() => { const ps = (pats.get(l.id) ?? []).filter((n) => n !== l.name); const list = ps.length ? ps : l.patient_name && l.patient_name !== l.name ? [l.patient_name] : []; return list.length ? <span className="font-normal text-muted">· {list.length > 1 ? "pacientes" : "paciente"}: {list.join(", ")}</span> : null; })()}</div>
                   <div className="text-xs text-muted">{phoneFmt(l.phone)}{l.email ? ` · ${l.email}` : ""}</div>
                 </div>
                 <div className="hidden flex-wrap items-center justify-end gap-1.5 sm:flex">
