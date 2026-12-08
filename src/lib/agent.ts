@@ -45,7 +45,9 @@ const buildTools = (keys: [string, ...string[]], specialties: string[]): ToolDef
         properties: {
           calendar_hint: { type: "string", enum: keys },
           startTime: { type: "string" },
-          nome_paciente: { type: "string" },
+          nome_paciente: { type: "string", description: "Nome completo de quem será atendido (na pediatria, a CRIANÇA)" },
+          nome_responsavel: { type: "string", description: "Pediatria: nome completo do responsável pela criança (obrigatório). Outras áreas: só se o paciente for menor ou outra pessoa." },
+          data_nascimento: { type: "string", description: "Data de nascimento do paciente, AAAA-MM-DD, se souber (na pediatria, pergunte)" },
           email: { type: "string" },
         },
         required: ["calendar_hint", "startTime", "nome_paciente"],
@@ -187,11 +189,16 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
       if (!p) return { erro: "calendar_hint inválido" };
       const patient = String(args.nome_paciente ?? "").trim();
       if (patient.length < 2) return { erro: "informe nome_paciente (para quem é a consulta)" };
+      const responsible = String(args.nome_responsavel ?? "").trim();
+      const { needsGuardian } = await import("./patients");
+      if (needsGuardian(p.specialty) && responsible.length < 3)
+        return { erro: "pediatria: antes de agendar, pergunte o nome completo do responsável pela criança e envie em nome_responsavel (nome_paciente é o nome da criança)" };
       const existing = await activeAppointment(ctx.lead.id, p.key, patient);
       if (existing) return { erro: `${patient} já tem consulta com ${existing.professional} em ${fmtDateTime(existing.starts_at)}; pergunte se quer manter ou reagendar (use reagendar_consulta)` };
       const slot = await resolveSlot(p, args.startTime, true);
       if (!slot) return { erro: "horário indisponível; chame consultar_horarios de novo" };
-      const appt = await createAppointment({ leadId: ctx.lead.id, patient, phone: ctx.lead.phone, p, slot });
+      const appt = await createAppointment({ leadId: ctx.lead.id, patient, phone: ctx.lead.phone, p, slot, responsible: responsible || null, birthDate: args.data_nascimento ?? null });
+      if (responsible) ctx.lead = await updateLead(ctx.lead, { responsible_name: responsible }).catch(() => ctx.lead); // sem a migração 014 apenas não grava
       ctx.lead = await updateLead(ctx.lead, { patient_name: patient, email: args.email ?? ctx.lead.email, specialty: p.specialty, stage: "agendado", score: 100 });
       await logEvent(ctx.lead.id, "appointment_created", { id: appt.id, starts_at: slot.startTime, professional: p.name });
       await closeWaitlist(ctx.lead.id, p.key, "agendado").catch(() => {}); // saiu da fila: conseguiu horário
@@ -378,7 +385,9 @@ export async function runAgent(leadId: string): Promise<void> {
   const patientsBlock =
     `\n\n# PACIENTES DESTE WHATSAPP\n` +
     (pats.length ? `Já cadastrados: ${pats.map((x) => x.name).join(", ")}.\n` : "Nenhum paciente cadastrado ainda.\n") +
-    `Um mesmo número pode ser de vários pacientes (ex.: a mãe agendando para mais de um filho). Ao agendar, confirme para qual paciente é a consulta${pats.length > 1 ? " (pergunte se não estiver claro)" : ""}; se for alguém novo, peça o nome completo dele. Passe sempre nome_paciente em agendar_consulta, e em reagendar/cancelar quando o contato tiver mais de um paciente. Duas consultas no mesmo dia para pacientes diferentes deste número são normais.`;
+    `Um mesmo número pode ser de vários pacientes (ex.: a mãe agendando para mais de um filho). Ao agendar, confirme para qual paciente é a consulta${pats.length > 1 ? " (pergunte se não estiver claro)" : ""}; se for alguém novo, peça o nome completo dele. Passe sempre nome_paciente em agendar_consulta, e em reagendar/cancelar quando o contato tiver mais de um paciente. Duas consultas no mesmo dia para pacientes diferentes deste número são normais.` +
+    `\nPEDIATRIA (a paciente é a criança): antes de agendar, tenha o nome completo da criança, o nome completo do responsável e, de preferência, a data de nascimento da criança. Peça com naturalidade, uma coisa por vez (ex.: "Qual o nome completo do seu pequeno?" e "E o seu nome completo, como responsável?"). Envie nome_paciente = criança e nome_responsavel = responsável.` +
+    (lead.responsible_name ? `\nResponsável já cadastrado neste WhatsApp: ${lead.responsible_name} (confirme se é a mesma pessoa).` : "");
   const apptBlock = upcoming.length
     ? `\n\n# CONSULTAS MARCADAS DESTE PACIENTE\n${upcoming.map((a) => `- ${a.patient_name ? `${a.patient_name} com ` : ""}${a.professional} (calendar_hint="${a.calendar_hint}"): ${fmtDateTime(a.starts_at)}${a.confirmed_at ? " — presença já confirmada" : a.reminder_sent_at ? " — lembrete enviado, aguardando confirmação" : ""}`).join("\n")}\n` +
       `Se o paciente confirmar presença (sim, confirmo, estarei lá): chame confirmar_consulta e agradeça em uma frase, sem repetir tudo.\n` +
