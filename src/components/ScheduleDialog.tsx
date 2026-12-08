@@ -13,7 +13,10 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [insurance, setInsurance] = useState("");
+  const [responsible, setResponsible] = useState("");
+  const [birth, setBirth] = useState("");
   const [prof, setProf] = useState(defaultProf && profs.some((p) => p.key === defaultProf) ? defaultProf : profs[0]?.key ?? "");
+  const kid = /pediatr/i.test(profs.find((p) => p.key === prof)?.specialty ?? ""); // pediatria: criança + responsável
   const [date, setDate] = useState("");
   const [slots, setSlots] = useState<SlotOption[] | null>(null);
   const [time, setTime] = useState("");
@@ -39,7 +42,7 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
     e.preventDefault();
     setMsg(null);
     start(async () => {
-      const r = await bookAppointment({ name, phone, profKey: prof, date, time, insurance, weeks });
+      const r = await bookAppointment({ name, phone, profKey: prof, date, time, insurance, weeks, responsible: kid ? responsible : undefined, birthDate: kid ? birth : undefined });
       if (!r.ok) return setMsg({ ok: false, text: r.error ?? "Não foi possível agendar." });
       const base = (r.created ?? 1) > 1 ? `${r.created} consultas semanais agendadas` : "Consulta agendada";
       const skip = r.skipped?.length ? ` Puladas: ${r.skipped.join(", ")}.` : "";
@@ -61,11 +64,22 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
               <h2 className="text-base font-semibold">Agendar consulta</h2>
               <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink" aria-label="Fechar">✕</button>
             </div>
-            <label className="block text-xs text-muted">Nome do paciente
+            {kid && <p className="rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand">Pediatria: a paciente é a criança. Cadastre também o responsável, que é o contato do WhatsApp.</p>}
+            <label className="block text-xs text-muted">{kid ? "Nome completo da criança (paciente)" : "Nome do paciente"}
               <input value={name} onChange={(e) => setName(e.target.value)} required className={`${field} mt-1`} />
             </label>
+            {kid && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs text-muted">Nome do responsável
+                  <input value={responsible} onChange={(e) => setResponsible(e.target.value)} required className={`${field} mt-1`} placeholder="Mãe, pai ou responsável" />
+                </label>
+                <label className="block text-xs text-muted">Nascimento da criança (opcional)
+                  <input type="date" max={today} value={birth} onChange={(e) => setBirth(e.target.value)} className={`${field} mt-1`} />
+                </label>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs text-muted">WhatsApp (com DDD)
+              <label className="block text-xs text-muted">{kid ? "WhatsApp do responsável (com DDD)" : "WhatsApp (com DDD)"}
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} required inputMode="tel" placeholder="88 99999-0000" className={`${field} mt-1`} />
               </label>
               <label className="block text-xs text-muted">Convênio (opcional)
@@ -106,7 +120,7 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
       {msg && <p className={`rounded-lg px-3 py-2 text-sm ${msg.ok ? "bg-ok-soft text-green-800" : "bg-bad-soft text-bad"}`}>{msg.text}</p>}
             <div className="flex justify-end gap-2 pt-1">
               <button type="button" className="btn" onClick={() => setOpen(false)} disabled={pending}>Cancelar</button>
-              <button className="btn btn-primary" disabled={pending || !date || !time || !name || !phone}>{pending ? "Agendando…" : weeks > 1 ? `Agendar ${weeks} consultas` : "Confirmar agendamento"}</button>
+              <button className="btn btn-primary" disabled={pending || !date || !time || !name || !phone || (kid && !responsible.trim())}>{pending ? "Agendando…" : weeks > 1 ? `Agendar ${weeks} consultas` : "Confirmar agendamento"}</button>
             </div>
           </form>
         </div>
