@@ -60,6 +60,7 @@ export async function updateClient(id: string, formData: FormData) {
   const { error } = await admin().from("leads").update({
     name,
     patient_name: clean(formData.get("patient_name")),
+    ...(formData.has("responsible_name") ? { responsible_name: clean(formData.get("responsible_name")) } : {}),
     email,
     insurance: clean(formData.get("insurance")),
     specialty: clean(formData.get("specialty"), 60)?.toLowerCase() ?? null,

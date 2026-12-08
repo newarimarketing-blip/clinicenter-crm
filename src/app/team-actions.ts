@@ -109,7 +109,7 @@ const normPhone = (v: string) => {
 const hmLocal = (iso: string) => new Date(+new Date(iso) - 3 * 3600e3).toISOString().slice(11, 16); // relógio de Fortaleza (UTC-3)
 
 /** Cria a consulta (banco + Google Calendar). Exige data e hora; se o cliente ainda não existe, cadastra. */
-export async function bookAppointment(input: { name: string; phone: string; profKey: string; date: string; time: string; insurance?: string; weeks?: number }): Promise<{ ok: boolean; error?: string; newClient?: boolean; leadId?: string; created?: number; skipped?: string[] }> {
+export async function bookAppointment(input: { name: string; phone: string; profKey: string; date: string; time: string; insurance?: string; weeks?: number; responsible?: string; birthDate?: string }): Promise<{ ok: boolean; error?: string; newClient?: boolean; leadId?: string; created?: number; skipped?: string[] }> {
   const user = await loggedIn();
   if (!user) return { ok: false, error: isDemo ? "Modo demonstração: nada é salvo." : "Sessão expirada. Entre de novo." };
   const name = input.name.trim();
@@ -120,6 +120,9 @@ export async function bookAppointment(input: { name: string; phone: string; prof
   if (!/^\d{2}:\d{2}$/.test(input.time ?? "")) return { ok: false, error: "Informe o horário da consulta." };
   const p = (await getClinicSettings()).professionals.find((x) => x.key === input.profKey);
   if (!p) return { ok: false, error: "Escolha o especialista." };
+  const responsible = (input.responsible ?? "").trim();
+  const { needsGuardian } = await import("@/lib/patients");
+  if (needsGuardian(p.specialty) && responsible.length < 3) return { ok: false, error: "Pediatria: informe o nome do responsável pela criança." };
   try {
     const weeks = Math.min(Math.max(Math.floor(input.weeks ?? 1), 1), 52); // consultas fixas semanais: total de semanas, contando a primeira
     const dateAt = (k: number) => new Date(+new Date(`${input.date}T12:00:00Z`) + k * 7 * 86400e3).toISOString().slice(0, 10);
@@ -131,7 +134,7 @@ export async function bookAppointment(input: { name: string; phone: string; prof
       return { ok: false, error: `${input.time} não está livre nesse dia.${opts ? ` Horários livres: ${opts}.` : " Não há horários livres nessa data."}` };
     }
     const { data: existingLead } = await admin().from("leads").select("id").eq("phone", phone).maybeSingle();
-    const lead = await upsertLead(phone, name);
+    const lead = await upsertLead(phone, responsible || name); // na pediatria, o contato do WhatsApp é o responsável
     if (weeks === 1) {
       const existing = await activeAppointment(lead.id, p.key, name);
       if (existing) return { ok: false, error: `${name} já tem consulta com ${existing.professional} marcada para ${new Date(existing.starts_at).toLocaleString("pt-BR", { timeZone: "America/Fortaleza", dateStyle: "short", timeStyle: "short" })}.` };
@@ -144,7 +147,7 @@ export async function bookAppointment(input: { name: string; phone: string; prof
       const slot = k === 0 ? first : await pickSlot(date);
       if (!slot) { skipped.push(`${fmt} (sem vaga nesse horário)`); continue; }
       try {
-        const appt = await createAppointment({ leadId: lead.id, patient: name, phone, p, slot, by: user.email ?? "equipe" });
+        const appt = await createAppointment({ leadId: lead.id, patient: name, phone, p, slot, by: user.email ?? "equipe", responsible: responsible || null, birthDate: input.birthDate || null });
         created++;
         await logEvent(lead.id, "appointment_created", { id: appt.id, starts_at: slot.startTime, professional: p.name, by: user.email ?? "equipe", new_client: k === 0 && !existingLead, recurring: weeks > 1 });
       } catch {
@@ -152,6 +155,7 @@ export async function bookAppointment(input: { name: string; phone: string; prof
       }
     }
     if (!created) return { ok: false, error: "Nenhuma consulta foi criada: " + skipped.join(", ") };
+    if (responsible) await updateLead(lead, { responsible_name: responsible }).catch(() => {});
     await updateLead(lead, { patient_name: name, specialty: p.specialty, stage: "agendado", score: 100, ...(input.insurance?.trim() ? { insurance: input.insurance.trim() } : {}) });
     await closeWaitlist(lead.id, p.key, "agendado").catch(() => {});
     revalidatePath("/agenda");
