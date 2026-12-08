@@ -165,7 +165,7 @@ export async function resolveSlot(p: Professional, startTime: string, forAgent =
   return slots.find((s) => +new Date(s.startTime) === +new Date(startTime)) ?? null;
 }
 
-export async function createAppointment(opts: { leadId: string; patient: string; phone: string; p: Professional; slot: Slot; by?: string }) {
+export async function createAppointment(opts: { leadId: string; patient: string; phone: string; p: Professional; slot: Slot; by?: string; responsible?: string | null; birthDate?: string | null }) {
   const { leadId, patient, phone, p, slot, by } = opts;
   let gcal_event_id: string | null = null;
   const cal = calendarClient();
@@ -175,7 +175,7 @@ export async function createAppointment(opts: { leadId: string; patient: string;
       calendarId: id,
       requestBody: {
         summary: patient, // mesma convenção da agenda atual: título = nome do paciente
-        description: `Whatsapp: https://wa.me/${phone}\n${by ? `Agendado pelo portal da clínica` : "Agendado pela Marcelia (IA)"}`,
+        description: `${opts.responsible ? `Responsável: ${opts.responsible}\n` : ""}Whatsapp: https://wa.me/${phone}\n${by ? `Agendado pelo portal da clínica` : "Agendado pela Marcelia (IA)"}`,
         start: { dateTime: slot.startTime, timeZone: CLINIC.tz },
         end: { dateTime: slot.endTime, timeZone: CLINIC.tz },
       },
@@ -184,7 +184,7 @@ export async function createAppointment(opts: { leadId: string; patient: string;
   }
   // o mesmo WhatsApp pode ter vários pacientes: a consulta guarda para qual deles é
   const { ensurePatient } = await import("./patients");
-  const pat = await ensurePatient(leadId, patient).catch(() => null);
+  const pat = await ensurePatient(leadId, patient, opts.birthDate).catch(() => null);
   const row = { lead_id: leadId, professional: p.name, calendar_hint: p.key, specialty: p.specialty, starts_at: slot.startTime, ends_at: slot.endTime, gcal_event_id };
   let { data, error } = await admin().from("appointments").insert({ ...row, patient_name: patient, patient_id: pat?.id ?? null }).select().single();
   if (error && /patient_(name|id)|schema cache/i.test(error.message)) ({ data, error } = await admin().from("appointments").insert(row).select().single()); // migração 013 pendente

@@ -7,6 +7,8 @@ export type Lead = {
   phone: string;
   name: string | null;
   patient_name: string | null;
+  /** responsável pelo paciente (pediatria) */
+  responsible_name?: string | null;
   email: string | null;
   specialty: string | null;
   insurance: string | null;

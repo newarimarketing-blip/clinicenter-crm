@@ -19,14 +19,21 @@ export async function patientsByLead(): Promise<Map<string, string[]>> {
   return m;
 }
 
+/** Pediatria: a paciente é a criança e o cadastro exige também o responsável. */
+export const needsGuardian = (specialty: string | null | undefined) => /pediatr/i.test(specialty ?? "");
+
 /** Devolve o paciente com esse nome no contato, criando se ainda não existir. Sem a tabela (migração 013), devolve null. */
-export async function ensurePatient(leadId: string, name: string): Promise<Patient | null> {
+export async function ensurePatient(leadId: string, name: string, birthDate?: string | null): Promise<Patient | null> {
   const n = clean(name);
   if (n.length < 2) return null;
   const db = admin();
   const { data: found, error } = await db.from("patients").select("*").eq("lead_id", leadId).ilike("name", n.replace(/[%_]/g, "\\$&")).limit(1);
   if (error) return null;
-  if (found?.[0]) return found[0] as Patient;
-  const { data } = await db.from("patients").insert({ lead_id: leadId, name: n }).select().single();
+  const birth = birthDate && /^\d{4}-\d{2}-\d{2}$/.test(birthDate) ? birthDate : null;
+  if (found?.[0]) {
+    if (birth && !found[0].birth_date) await db.from("patients").update({ birth_date: birth }).eq("id", found[0].id);
+    return found[0] as Patient;
+  }
+  const { data } = await db.from("patients").insert({ lead_id: leadId, name: n, birth_date: birth }).select().single();
   return (data as Patient) ?? null;
 }
