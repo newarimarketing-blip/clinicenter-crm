@@ -66,7 +66,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
     .filter((a) => a.status !== "cancelado" && a.status !== "remarcado" && (!selected || a.calendar_hint === selected.key))
     .map((a) => ({
       id: a.id, start: +new Date(a.starts_at), end: +new Date(a.ends_at), prof: a.calendar_hint,
-      title: a.leads?.patient_name ?? a.leads?.name ?? a.leads?.phone ?? "Paciente",
+      title: a.patient_name ?? a.leads?.patient_name ?? a.leads?.name ?? a.leads?.phone ?? "Paciente",
       status: a.status, confirmed: !!a.confirmed_at, leadId: a.leads?.id, source: "sistema" as const,
     }));
 
