@@ -71,6 +71,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
             <StageChip stage={lead.stage} />
             <SpecialtyChip s={lead.specialty} />
             {lead.insurance && <span className="chip bg-slate-100 text-slate-700">{lead.insurance}</span>}
+            {lead.responsible_name && <span className="chip bg-brand-soft text-brand">Responsável: {lead.responsible_name}</span>}
           </div>
         </div>
         <div className="flex gap-2">
@@ -94,6 +95,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
           <h2 className="text-sm font-semibold">Cadastro</h2>
           <label className="block text-xs text-muted">Nome do contato (responsável)<input name="name" required defaultValue={lead.name ?? ""} className={`${input} mt-1`} /></label>
           <input type="hidden" name="patient_name" defaultValue={lead.patient_name ?? ""} />
+          <label className="block text-xs text-muted">Responsável pelo paciente (pediatria)<input name="responsible_name" defaultValue={lead.responsible_name ?? ""} placeholder="Mãe, pai ou responsável" className={`${input} mt-1`} /></label>
           <div className="text-xs text-muted">WhatsApp<div className={`${input} mt-1 bg-bg`}>{phoneFmt(lead.phone)}</div></div>
           <label className="block text-xs text-muted">E-mail<input name="email" type="email" defaultValue={lead.email ?? ""} className={`${input} mt-1`} /></label>
           <label className="block text-xs text-muted">Convênio<input name="insurance" defaultValue={lead.insurance ?? ""} placeholder="particular, Unimed…" className={`${input} mt-1`} /></label>
