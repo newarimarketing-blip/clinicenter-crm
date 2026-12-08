@@ -167,16 +167,27 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
   switch (name) {
     case "consultar_horarios": {
       if (!p) return { erro: "calendar_hint inválido" };
-      const slots = await freeSlots(p, { janelaDias: args.janela_dias, periodo: args.periodo, dia_semana: args.dia_semana }, 6);
+      const slots = await freeSlots(p, { janelaDias: args.janela_dias, periodo: args.periodo, dia_semana: args.dia_semana, forAgent: true }, 6);
       if (slots.length) ctx.lead = await advanceStage(ctx.lead, "horario_oferecido");
+      // parte da agenda pode estar travada para a IA: nesses horários quem marca é a equipe
+      const { listAiBlocks, describeBlock } = await import("./aiblocks");
+      const blocked = (await listAiBlocks(p.key)).rows;
+      const equipe = blocked.length
+        ? {
+            agenda_com_equipe: blocked.map(describeBlock),
+            observacao: "Nesses dias/turnos a agenda deste profissional é marcada só pela equipe da clínica. Não ofereça nem invente horários nesses períodos. Se o paciente quiser exatamente um deles (ou nada do que você ofereceu servir), diga com gentileza que para esse horário a equipe vai cuidar do agendamento e chame encaminhar_recepcao (se existir) ou transferir_humano.",
+          }
+        : {};
       // a contagem de vagas é só para a equipe: a Marcelia não usa isso para pressionar o paciente
-      return slots.length ? { profissional: p.name, horarios: slots.map(({ startTime, endTime, label }) => ({ startTime, endTime, label })) } : { profissional: p.name, horarios: [], aviso: "sem vagas na janela; tente janela_dias maior ou outro profissional" };
+      return slots.length
+        ? { profissional: p.name, horarios: slots.map(({ startTime, endTime, label }) => ({ startTime, endTime, label })), ...equipe }
+        : { profissional: p.name, horarios: [], aviso: "sem vagas na janela; tente janela_dias maior ou outro profissional", ...equipe };
     }
     case "agendar_consulta": {
       if (!p) return { erro: "calendar_hint inválido" };
       const existing = await activeAppointment(ctx.lead.id, p.key);
       if (existing) return { erro: `o paciente já tem consulta com ${existing.professional} em ${fmtDateTime(existing.starts_at)}; pergunte se quer manter ou reagendar (use reagendar_consulta)` };
-      const slot = await resolveSlot(p, args.startTime);
+      const slot = await resolveSlot(p, args.startTime, true);
       if (!slot) return { erro: "horário indisponível; chame consultar_horarios de novo" };
       const patient = args.nome_paciente as string;
       const appt = await createAppointment({ leadId: ctx.lead.id, patient, phone: ctx.lead.phone, p, slot });
@@ -197,7 +208,7 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
       if (!p) return { erro: "calendar_hint inválido" };
       const old = await activeAppointment(ctx.lead.id, p.key);
       if (!old) return { erro: "nenhuma consulta ativa para reagendar" };
-      const slot = await resolveSlot(p, args.startTime);
+      const slot = await resolveSlot(p, args.startTime, true);
       if (!slot) return { erro: "horário indisponível; chame consultar_horarios de novo" };
       // cria o novo ANTES de cancelar o antigo: se falhar, o paciente não fica sem consulta
       await createAppointment({ leadId: ctx.lead.id, patient: ctx.lead.patient_name ?? ctx.lead.name ?? "Paciente", phone: ctx.lead.phone, p, slot });

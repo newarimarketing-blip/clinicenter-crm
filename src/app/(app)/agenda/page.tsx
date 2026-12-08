@@ -7,6 +7,10 @@ import { timeHM } from "@/lib/format";
 import type { AppointmentWithLead } from "@/lib/types";
 import { ScheduleDialog } from "@/components/ScheduleDialog";
 import { WaitlistRemove } from "@/components/WaitlistRemove";
+import { BlockForm } from "@/components/BlockForm";
+import { Icon } from "@/components/Icon";
+import { describeBlock, listAiBlocks, PERIOD_LABEL, type AiBlock } from "@/lib/aiblocks";
+import { removerBloqueio } from "@/app/bloqueios-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -28,8 +32,8 @@ type Item = { id: string; start: number; end: number; prof: string; title: strin
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export default async function Agenda({ searchParams }: { searchParams: Promise<{ prof?: string; sem?: string }> }) {
-  const { prof: profParam, sem } = await searchParams;
+export default async function Agenda({ searchParams }: { searchParams: Promise<{ prof?: string; sem?: string; ok?: string; erro?: string }> }) {
+  const { prof: profParam, sem, ok, erro } = await searchParams;
   const offset = Math.max(-26, Math.min(52, Number(sem) || 0));
   const cfg = await getClinicSettings();
   const profs = cfg.professionalsAll;
@@ -89,6 +93,12 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
   }
   const PER: Record<string, string> = { manha: "manhã", tarde: "tarde", noite: "noite" };
 
+  // agenda travada para a IA (a equipe agenda à mão nesses horários)
+  const { rows: allBlocks, missingTable: blocksMissing } = isDemo ? { rows: [] as AiBlock[], missingTable: false } : await listAiBlocks();
+  const blocks = selected ? allBlocks.filter((b) => b.professional_key === selected.key) : allBlocks;
+  const ymdOf = (ms: number) => new Date(ms - OFFSET).toISOString().slice(0, 10);
+  const todayYmd = ymdOf(Date.now());
+
   const color = (key: string) => PALETTE[Math.max(0, profs.findIndex((p) => p.key === key)) % PALETTE.length];
   const nameOf = (key: string) => profs.find((p) => p.key === key)?.name ?? key;
   const q = (o: { prof?: string; sem?: number }) => {
@@ -146,6 +156,12 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
             <section key={d} className={`card min-h-28 p-2.5 ${isToday ? "border-brand ring-1 ring-brand" : ""}`}>
               <h2 className={`mb-1.5 text-xs font-semibold ${isToday ? "text-brand" : ""}`}>{DOW[new Date(d - OFFSET).getUTCDay()]} {label(d)}</h2>
               {windows && windows.length > 0 && <p className="mb-1.5 text-[11px] text-muted">Atende {windows.map(([a, b]) => `${a}–${b}`).join(", ")}</p>}
+              {blocks.filter((b) => ymdOf(d) >= b.starts_on && ymdOf(d) <= b.ends_on).map((b) => (
+                <p key={b.id} title={b.reason ?? "Agenda marcada só pela equipe"} className="mb-1.5 flex items-center gap-1 rounded-md bg-warn-soft px-1.5 py-1 text-[10px] font-medium text-warn">
+                  <Icon name="cadeado" className="h-3 w-3 shrink-0" />
+                  <span className="truncate">Só equipe · {b.period === "horario" ? `${b.time_from}–${b.time_to}` : PERIOD_LABEL[b.period]}{!selected ? ` · ${nameOf(b.professional_key).replace(/^Dra?\.\s*/, "")}` : ""}</span>
+                </p>
+              ))}
               <ul className="space-y-1.5">
                 {dayItems.length === 0 && <li className="text-xs text-muted/70">Livre</li>}
                 {dayItems.map((i) => {
@@ -170,6 +186,47 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
           );
         })}
       </div>
+
+      {(ok === "bloqueio" || ok === "liberado" || erro) && (
+        <p role="status" className={`rounded-lg px-4 py-3 text-sm ${erro ? "bg-bad-soft text-bad" : "bg-ok-soft text-green-800"}`}>
+          {erro ?? (ok === "bloqueio" ? "Pronto: nesse período a Marcelia não oferece nem marca horários. A equipe continua podendo agendar." : "Liberado: a Marcelia volta a oferecer esses horários.")}
+        </p>
+      )}
+
+      {!isDemo && (
+        <section id="bloqueios" className="card scroll-mt-6 p-5">
+          <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold"><Icon name="cadeado" className="h-4 w-4 text-warn" />Agenda travada para a IA</h2>
+          <p className="mb-4 max-w-3xl text-xs text-muted">Escolha o profissional, o dia (ou período) e o turno. Nesses horários a Marcelia não oferece nem marca consultas; se o paciente pedir, ela encaminha para a equipe. Vocês continuam agendando normalmente pelo &quot;Agendar consulta&quot;.</p>
+          {blocksMissing ? (
+            <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">Falta criar a tabela de bloqueios no Supabase (migração 012).</p>
+          ) : (
+            <>
+              <BlockForm profs={profs.map((p) => ({ key: p.key, name: p.name, specialty: p.specialty }))} defaultProf={selected?.key} ret={q({})} today={todayYmd} />
+              <div className="mt-5 border-t border-line pt-4">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Travados agora{selected ? ` · ${selected.name}` : ""}</h3>
+                {blocks.length === 0 ? (
+                  <p className="text-sm text-muted">Nenhum bloqueio. A Marcelia oferece todos os horários livres da grade.</p>
+                ) : (
+                  <ul className="divide-y divide-line text-sm">
+                    {blocks.map((b) => (
+                      <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                        <span className="font-medium">{nameOf(b.professional_key)}</span>
+                        <span className="chip bg-warn-soft text-warn">{describeBlock(b)}</span>
+                        {b.reason && <span className="text-xs text-muted">{b.reason}</span>}
+                        <form action={removerBloqueio} className="ml-auto">
+                          <input type="hidden" name="id" value={b.id} />
+                          <input type="hidden" name="ret" value={q({})} />
+                          <button className="text-xs font-medium text-brand underline-offset-2 hover:underline">Liberar para a IA</button>
+                        </form>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       {!isDemo && (
         <section className="card p-5">

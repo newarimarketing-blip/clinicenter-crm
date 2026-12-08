@@ -79,7 +79,8 @@ async function busyIntervals(p: Professional, from: Date, to: Date): Promise<Int
 export const periodOf = (hour: number): "manha" | "tarde" | "noite" => (hour < 12 ? "manha" : hour < 18 ? "tarde" : "noite");
 const PERIODO_LABEL = { manha: "manhã", tarde: "tarde", noite: "noite" } as const;
 
-export type SlotQuery = { janelaDias?: number; periodo?: "manha" | "tarde" | "noite"; dia_semana?: string; date?: string };
+/** forAgent: busca feita pela Marcelia (respeita os bloqueios da agenda para a IA). */
+export type SlotQuery = { janelaDias?: number; periodo?: "manha" | "tarde" | "noite"; dia_semana?: string; date?: string; forAgent?: boolean };
 
 export async function freeSlots(p: Professional, q: SlotQuery = {}, limit = 6): Promise<Slot[]> {
   const days = q.date ? 62 : Math.min(q.janelaDias ?? 14, 60);
@@ -121,6 +122,18 @@ export async function freeSlots(p: Professional, q: SlotQuery = {}, limit = 6): 
     }
     if (!candidates.length) return [];
   }
+  // horários travados para a IA (a equipe agenda à mão)
+  if (q.forAgent) {
+    const { listAiBlocks, isBlocked } = await import("./aiblocks");
+    const { rows } = await listAiBlocks(p.key);
+    if (rows.length) {
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        const c = candidates[i];
+        if (isBlocked(rows, c.startTime.slice(0, 10), c.startTime.slice(11, 16), c.endTime.slice(11, 16))) candidates.splice(i, 1);
+      }
+      if (!candidates.length) return [];
+    }
+  }
   const busy = await busyIntervals(p, new Date(candidates[0].s), new Date(candidates[candidates.length - 1].e));
   // um horário segue livre enquanto houver vaga (capacidade do profissional)
   const cap = capacityOf(p);
@@ -147,8 +160,8 @@ function spreadAcrossDays<T extends { startTime: string }>(slots: T[], limit: nu
 }
 
 /** Confere se um horário escolhido ainda está livre (impede o modelo de inventar horário). */
-export async function resolveSlot(p: Professional, startTime: string): Promise<Slot | null> {
-  const slots = await freeSlots(p, { date: startTime.slice(0, 10) }, 1000);
+export async function resolveSlot(p: Professional, startTime: string, forAgent = false): Promise<Slot | null> {
+  const slots = await freeSlots(p, { date: startTime.slice(0, 10), forAgent }, 1000);
   return slots.find((s) => +new Date(s.startTime) === +new Date(startTime)) ?? null;
 }
 

@@ -16,6 +16,7 @@ const P: Record<string, React.ReactNode> = {
   voltar: <path d="M19 12H5M11 6l-6 6 6 6" />,
   responder: <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>,
   zap: <path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12L13 2Z" />,
+  cadeado: <><rect x="4.5" y="10.5" width="15" height="10.5" rx="2" /><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" /></>,
 };
 
 export type IconName = keyof typeof P;
