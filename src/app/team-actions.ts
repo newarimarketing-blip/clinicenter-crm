@@ -133,8 +133,8 @@ export async function bookAppointment(input: { name: string; phone: string; prof
     const { data: existingLead } = await admin().from("leads").select("id").eq("phone", phone).maybeSingle();
     const lead = await upsertLead(phone, name);
     if (weeks === 1) {
-      const existing = await activeAppointment(lead.id, p.key);
-      if (existing) return { ok: false, error: `Esse paciente já tem consulta com ${existing.professional} marcada para ${new Date(existing.starts_at).toLocaleString("pt-BR", { timeZone: "America/Fortaleza", dateStyle: "short", timeStyle: "short" })}.` };
+      const existing = await activeAppointment(lead.id, p.key, name);
+      if (existing) return { ok: false, error: `${name} já tem consulta com ${existing.professional} marcada para ${new Date(existing.starts_at).toLocaleString("pt-BR", { timeZone: "America/Fortaleza", dateStyle: "short", timeStyle: "short" })}.` };
     }
     let created = 0;
     const skipped: string[] = [];
