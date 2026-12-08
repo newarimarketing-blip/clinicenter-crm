@@ -50,6 +50,9 @@ export type Appointment = {
   created_at?: string;
   reminder_sent_at?: string | null;
   confirmed_at?: string | null;
+  /** para qual paciente do contato é a consulta (migração 013) */
+  patient_name?: string | null;
+  patient_id?: string | null;
 };
 
 export type ScriptVersion = {

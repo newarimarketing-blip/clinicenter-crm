@@ -57,7 +57,7 @@ const buildTools = (keys: [string, ...string[]], specialties: string[]): ToolDef
     function: {
       name: "cancelar_consulta",
       description: "Cancela a consulta ativa do paciente. Só com confirmação clara.",
-      parameters: { type: "object", properties: { calendar_hint: { type: "string", enum: keys } }, required: [] },
+      parameters: { type: "object", properties: { calendar_hint: { type: "string", enum: keys }, nome_paciente: { type: "string", description: "Qual paciente do contato (se houver mais de um)" } }, required: [] },
     },
   },
   {
@@ -67,7 +67,7 @@ const buildTools = (keys: [string, ...string[]], specialties: string[]): ToolDef
       description: "Move a consulta ativa para um novo horário já escolhido (de consultar_horarios).",
       parameters: {
         type: "object",
-        properties: { calendar_hint: { type: "string", enum: keys }, startTime: { type: "string" } },
+        properties: { calendar_hint: { type: "string", enum: keys }, startTime: { type: "string" }, nome_paciente: { type: "string", description: "Qual paciente do contato (obrigatório se o contato tiver mais de um paciente)" } },
         required: ["calendar_hint", "startTime"],
       },
     },
@@ -185,11 +185,12 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
     }
     case "agendar_consulta": {
       if (!p) return { erro: "calendar_hint inválido" };
-      const existing = await activeAppointment(ctx.lead.id, p.key);
-      if (existing) return { erro: `o paciente já tem consulta com ${existing.professional} em ${fmtDateTime(existing.starts_at)}; pergunte se quer manter ou reagendar (use reagendar_consulta)` };
+      const patient = String(args.nome_paciente ?? "").trim();
+      if (patient.length < 2) return { erro: "informe nome_paciente (para quem é a consulta)" };
+      const existing = await activeAppointment(ctx.lead.id, p.key, patient);
+      if (existing) return { erro: `${patient} já tem consulta com ${existing.professional} em ${fmtDateTime(existing.starts_at)}; pergunte se quer manter ou reagendar (use reagendar_consulta)` };
       const slot = await resolveSlot(p, args.startTime, true);
       if (!slot) return { erro: "horário indisponível; chame consultar_horarios de novo" };
-      const patient = args.nome_paciente as string;
       const appt = await createAppointment({ leadId: ctx.lead.id, patient, phone: ctx.lead.phone, p, slot });
       ctx.lead = await updateLead(ctx.lead, { patient_name: patient, email: args.email ?? ctx.lead.email, specialty: p.specialty, stage: "agendado", score: 100 });
       await logEvent(ctx.lead.id, "appointment_created", { id: appt.id, starts_at: slot.startTime, professional: p.name });
@@ -198,7 +199,7 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
       return { ok: true, profissional: p.name, horario: slot.label };
     }
     case "cancelar_consulta": {
-      const appt = await cancelLatest(ctx.lead.id, args.calendar_hint);
+      const appt = await cancelLatest(ctx.lead.id, args.calendar_hint, args.nome_paciente);
       if (!appt) return { erro: "nenhuma consulta ativa encontrada" };
       await logEvent(ctx.lead.id, "appointment_cancelled", { id: appt.id });
       ctx.lead = await updateLead(ctx.lead, { stage: "qualificado" });
@@ -206,12 +207,12 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
     }
     case "reagendar_consulta": {
       if (!p) return { erro: "calendar_hint inválido" };
-      const old = await activeAppointment(ctx.lead.id, p.key);
-      if (!old) return { erro: "nenhuma consulta ativa para reagendar" };
+      const old = await activeAppointment(ctx.lead.id, p.key, args.nome_paciente);
+      if (!old) return { erro: "nenhuma consulta ativa para reagendar" + (args.nome_paciente ? ` de ${args.nome_paciente}` : "") };
       const slot = await resolveSlot(p, args.startTime, true);
       if (!slot) return { erro: "horário indisponível; chame consultar_horarios de novo" };
       // cria o novo ANTES de cancelar o antigo: se falhar, o paciente não fica sem consulta
-      await createAppointment({ leadId: ctx.lead.id, patient: ctx.lead.patient_name ?? ctx.lead.name ?? "Paciente", phone: ctx.lead.phone, p, slot });
+      await createAppointment({ leadId: ctx.lead.id, patient: old.patient_name ?? args.nome_paciente ?? ctx.lead.patient_name ?? ctx.lead.name ?? "Paciente", phone: ctx.lead.phone, p, slot });
       await cancelById(old, "remarcado"); // o horário antigo volta para a agenda
       await logEvent(ctx.lead.id, "appointment_rescheduled", { from: old.starts_at, to: slot.startTime });
       return { ok: true, profissional: p.name, horario: slot.label };
@@ -371,8 +372,15 @@ export async function runAgent(leadId: string): Promise<void> {
     `- Só chame cancelar_consulta depois que o paciente disser claramente, nesta conversa, que quer cancelar (e, havendo mais de uma consulta, qual delas). Na dúvida, pergunte antes; nunca cancele por iniciativa própria.`;
 
   const upcoming = await upcomingAppointments(leadId);
+  // o mesmo WhatsApp pode ter vários pacientes (ex.: mãe com dois filhos)
+  const { listPatients } = await import("./patients");
+  const pats = await listPatients(leadId).catch(() => []);
+  const patientsBlock =
+    `\n\n# PACIENTES DESTE WHATSAPP\n` +
+    (pats.length ? `Já cadastrados: ${pats.map((x) => x.name).join(", ")}.\n` : "Nenhum paciente cadastrado ainda.\n") +
+    `Um mesmo número pode ser de vários pacientes (ex.: a mãe agendando para mais de um filho). Ao agendar, confirme para qual paciente é a consulta${pats.length > 1 ? " (pergunte se não estiver claro)" : ""}; se for alguém novo, peça o nome completo dele. Passe sempre nome_paciente em agendar_consulta, e em reagendar/cancelar quando o contato tiver mais de um paciente. Duas consultas no mesmo dia para pacientes diferentes deste número são normais.`;
   const apptBlock = upcoming.length
-    ? `\n\n# CONSULTAS MARCADAS DESTE PACIENTE\n${upcoming.map((a) => `- ${a.professional} (calendar_hint="${a.calendar_hint}"): ${fmtDateTime(a.starts_at)}${a.confirmed_at ? " — presença já confirmada" : a.reminder_sent_at ? " — lembrete enviado, aguardando confirmação" : ""}`).join("\n")}\n` +
+    ? `\n\n# CONSULTAS MARCADAS DESTE PACIENTE\n${upcoming.map((a) => `- ${a.patient_name ? `${a.patient_name} com ` : ""}${a.professional} (calendar_hint="${a.calendar_hint}"): ${fmtDateTime(a.starts_at)}${a.confirmed_at ? " — presença já confirmada" : a.reminder_sent_at ? " — lembrete enviado, aguardando confirmação" : ""}`).join("\n")}\n` +
       `Se o paciente confirmar presença (sim, confirmo, estarei lá): chame confirmar_consulta e agradeça em uma frase, sem repetir tudo.\n` +
       `Se disser que NÃO pode ir ou pedir outro horário: seja acolhedora, chame consultar_horarios, ofereça até 3 opções e, quando escolher, use reagendar_consulta (o horário antigo volta sozinho para a agenda). Se desistir de vez, use cancelar_consulta e deixe a porta aberta para voltar.`
     : "";
@@ -423,7 +431,7 @@ export async function runAgent(leadId: string): Promise<void> {
     `BOAS-VINDAS: na primeira resposta de uma conversa (ou quando o paciente voltar só cumprimentando), seja calorosa como uma boa recepcionista: cumprimente (bom dia/boa tarde/boa noite), use o primeiro nome se souber, apresente-se como Marcelia da Clinicenter e pergunte como pode ajudar, citando de forma natural o que a clínica atende agora (${askArea.replace(/\?$/, "")}). Fale como gente, não como menu; mensagens curtas, sem listas. ` +
     `Na saudação cite SOMENTE as especialidades, nunca o nome de nenhum profissional (os nomes só aparecem depois, ao oferecer horários). Só pule a lista se a mensagem do paciente já disser a especialidade desejada. ` +
     `Esta lista é a ÚNICA válida agora: ignore listas diferentes que apareçam em mensagens anteriores desta conversa ou no roteiro, pois a clínica atualizou suas áreas.`;
-  const systemPrompt = system + apptBlock + absenceBlock + offerBlock + waitBlock + areasPrompt;
+  const systemPrompt = system + patientsBlock + apptBlock + absenceBlock + offerBlock + waitBlock + areasPrompt;
   const messages: Anthropic.MessageParam[] = toChat(history);
   // Saudação determinística: só especialidades ativas, nunca nomes de profissionais (vale para lead novo ou antigo).
   const lastIn = [...history].reverse().find((m) => m.role === "lead")?.content ?? "";

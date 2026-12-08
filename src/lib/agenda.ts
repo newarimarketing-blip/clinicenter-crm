@@ -182,19 +182,23 @@ export async function createAppointment(opts: { leadId: string; patient: string;
     });
     gcal_event_id = ev.data.id ?? null;
   }
-  const { data, error } = await admin()
-    .from("appointments")
-    .insert({ lead_id: leadId, professional: p.name, calendar_hint: p.key, specialty: p.specialty, starts_at: slot.startTime, ends_at: slot.endTime, gcal_event_id })
-    .select()
-    .single();
+  // o mesmo WhatsApp pode ter vários pacientes: a consulta guarda para qual deles é
+  const { ensurePatient } = await import("./patients");
+  const pat = await ensurePatient(leadId, patient).catch(() => null);
+  const row = { lead_id: leadId, professional: p.name, calendar_hint: p.key, specialty: p.specialty, starts_at: slot.startTime, ends_at: slot.endTime, gcal_event_id };
+  let { data, error } = await admin().from("appointments").insert({ ...row, patient_name: patient, patient_id: pat?.id ?? null }).select().single();
+  if (error && /patient_(name|id)|schema cache/i.test(error.message)) ({ data, error } = await admin().from("appointments").insert(row).select().single()); // migração 013 pendente
   if (error) throw error;
   return data;
 }
 
 /** Cancela o próximo agendamento ativo do lead (opcionalmente filtrado por profissional). */
-export async function cancelLatest(leadId: string, calendarHint?: string) {
+const likeName = (n: string) => n.replace(/\s+/g, " ").trim().replace(/[%_]/g, "\\$&");
+
+export async function cancelLatest(leadId: string, calendarHint?: string, patientName?: string) {
   let q = admin().from("appointments").select("*").eq("lead_id", leadId).eq("status", "agendado").order("starts_at", { ascending: false }).limit(1);
   if (calendarHint) q = q.eq("calendar_hint", calendarHint);
+  if (patientName?.trim()) q = q.ilike("patient_name", likeName(patientName));
   const { data } = await q;
   const appt = data?.[0];
   if (!appt) return cancelFromGoogle(leadId, calendarHint);
@@ -246,16 +250,19 @@ async function cancelFromGoogle(leadId: string, calendarHint?: string) {
 }
 
 /** Próxima consulta ativa do lead com o profissional (para impedir marcação duplicada). */
-export async function activeAppointment(leadId: string, calendarHint: string) {
-  const { data } = await admin().from("appointments").select("*").eq("lead_id", leadId).eq("calendar_hint", calendarHint).eq("status", "agendado").gte("starts_at", new Date().toISOString()).order("starts_at").limit(1);
-  return (data?.[0] ?? null) as Appt | null;
+/** Próxima consulta ativa do contato com o profissional; com patientName, só a desse paciente (irmãos podem ter consulta com a mesma pediatra). */
+export async function activeAppointment(leadId: string, calendarHint: string, patientName?: string) {
+  let q = admin().from("appointments").select("*").eq("lead_id", leadId).eq("calendar_hint", calendarHint).eq("status", "agendado").gte("starts_at", new Date().toISOString()).order("starts_at").limit(1);
+  if (patientName?.trim()) q = q.ilike("patient_name", likeName(patientName));
+  const { data } = await q;
+  return (data?.[0] ?? null) as (Appt & { patient_name?: string | null }) | null;
 }
 
-export type UpcomingAppt = Appt & { confirmed_at: string | null; reminder_sent_at: string | null };
+export type UpcomingAppt = Appt & { confirmed_at: string | null; reminder_sent_at: string | null; patient_name?: string | null };
 
 /** Consultas futuras ativas do lead (contexto do agente). Tolera migração 002 ainda não aplicada. */
 export async function upcomingAppointments(leadId: string): Promise<UpcomingAppt[]> {
-  const { data } = await admin().from("appointments").select("*").eq("lead_id", leadId).eq("status", "agendado").gte("starts_at", new Date().toISOString()).order("starts_at").limit(3);
+  const { data } = await admin().from("appointments").select("*").eq("lead_id", leadId).eq("status", "agendado").gte("starts_at", new Date().toISOString()).order("starts_at").limit(6);
   return (data ?? []).map((a) => ({ ...a, confirmed_at: a.confirmed_at ?? null, reminder_sent_at: a.reminder_sent_at ?? null })) as UpcomingAppt[];
 }
 

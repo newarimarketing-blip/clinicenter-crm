@@ -26,12 +26,14 @@ export function dayWord(startsAt: string, now = Date.now()): string {
   return `${DOW[s.dow]} (${pad(s.d)}/${pad(s.m + 1)})`;
 }
 
-export function reminderText(opts: { firstName: string | null; professional: string; startsAt: string; now?: number }): string {
+export function reminderText(opts: { firstName: string | null; professional: string; startsAt: string; now?: number; patient?: string | null }): string {
   const s = local(opts.startsAt);
   const hi = opts.firstName ? `Oi, ${opts.firstName}! ` : "Oi! ";
+  // mesmo WhatsApp com vários pacientes: diz de quem é a consulta
+  const whose = opts.patient && opts.firstName && opts.patient.split(/\s+/)[0].toLowerCase() !== opts.firstName.toLowerCase() ? `a consulta de ${opts.patient}` : "sua consulta";
   return (
     `${hi}Aqui é a Marcelia, da ${CLINIC.name}.\n` +
-    `Passando para lembrar que sua consulta com ${opts.professional} é ${dayWord(opts.startsAt, opts.now)}, às ${hourLabel(s.h, s.min)}, na ${CLINIC.address}.\n` +
+    `Passando para lembrar que ${whose} com ${opts.professional} é ${dayWord(opts.startsAt, opts.now)}, às ${hourLabel(s.h, s.min)}, na ${CLINIC.address}.\n` +
     `Você confirma sua presença? Se não puder ir, é só me avisar que eu procuro um novo horário para você.`
   );
 }
@@ -41,6 +43,7 @@ type Row = {
   lead_id: string;
   professional: string;
   starts_at: string;
+  patient_name: string | null;
   leads: { phone: string; name: string | null; patient_name: string | null } | null;
 };
 
@@ -51,7 +54,7 @@ export async function sendAppointmentReminders(now = Date.now()): Promise<{ chec
   const tomorrowEnd = Date.UTC(l.y, l.m, l.d + 2, 0, 0) + OFFSET_MS; // fim do dia de amanhã
   const { data, error } = await db
     .from("appointments")
-    .select("id, lead_id, professional, starts_at, leads(phone, name, patient_name)")
+    .select("id, lead_id, professional, starts_at, patient_name, leads(phone, name, patient_name)")
     .eq("status", "agendado")
     .is("reminder_sent_at", null)
     .gte("starts_at", new Date(now + MIN_LEAD_MS).toISOString())
@@ -67,8 +70,8 @@ export async function sendAppointmentReminders(now = Date.now()): Promise<{ chec
     // claim atômico: só quem conseguir marcar reminder_sent_at envia (evita duplicidade se o cron rodar duas vezes)
     const { data: claimed } = await db.from("appointments").update({ reminder_sent_at: new Date().toISOString() }).eq("id", a.id).is("reminder_sent_at", null).select("id");
     if (!claimed?.length) continue;
-    const first = (a.leads.patient_name ?? a.leads.name ?? "").trim().split(/\s+/)[0] || null;
-    const text = reminderText({ firstName: first, professional: a.professional, startsAt: a.starts_at, now });
+    const first = (a.leads.name ?? a.patient_name ?? a.leads.patient_name ?? "").replace(/[^\p{L}\s]/gu, " ").trim().split(/\s+/)[0] || null;
+    const text = reminderText({ firstName: first, professional: a.professional, startsAt: a.starts_at, now, patient: a.patient_name });
     try {
       const waId = await sendText(a.leads.phone, text, typingDelay(text));
       await db.from("messages").insert({ lead_id: a.lead_id, role: "ia", content: text, wa_id: waId ?? null, processed: true });
