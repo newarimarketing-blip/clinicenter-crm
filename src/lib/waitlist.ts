@@ -96,7 +96,7 @@ export async function offerFreedSlot(professionalKey: string, startsAt: string):
   const cfg = await getClinicSettings();
   const p = cfg.professionals.find((x) => x.key === professionalKey);
   if (!p) return { offered: false, reason: "profissional inativo" };
-  const slot = await resolveSlot(p, startsAt);
+  const slot = await resolveSlot(p, startsAt, true);
   if (!slot) return { offered: false, reason: "horário não está livre" };
   const db = admin();
   const { data, error } = await db.from("waitlist").select("*").eq("professional_key", professionalKey).in("status", ["aguardando", "oferecido"]).order("created_at");
@@ -137,7 +137,7 @@ export async function runWaitlist(now = Date.now()): Promise<{ expired: number; 
     if (!p) continue;
     const { count } = await db.from("appointments").select("id", { count: "exact", head: true }).eq("lead_id", e.lead_id).eq("calendar_hint", p.key).eq("status", "agendado").gte("starts_at", new Date(now).toISOString());
     if (count) continue;
-    const slots: Slot[] = await freeSlots(p, { janelaDias: 21, periodo: e.periodo ?? undefined, dia_semana: e.dia_semana ?? undefined }, 60);
+    const slots: Slot[] = await freeSlots(p, { janelaDias: 21, periodo: e.periodo ?? undefined, dia_semana: e.dia_semana ?? undefined, forAgent: true }, 60);
     const pick = slots.find((s) => matches(e, s.startTime) && !claimed.has(`${p.key}|${s.startTime}`));
     if (!pick) continue;
     // não oferece a mesma vaga a duas pessoas ao mesmo tempo
