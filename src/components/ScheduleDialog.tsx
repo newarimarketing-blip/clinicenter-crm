@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { bookAppointment, slotsForDay, type SlotOption } from "@/app/team-actions";
+import { bookAppointment, searchPatients, slotsForDay, type PatientHit, type SlotOption } from "@/app/team-actions";
 
 type Prof = { key: string; name: string; specialty: string };
 const field = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm";
@@ -15,6 +15,46 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
   const [insurance, setInsurance] = useState("");
   const [responsible, setResponsible] = useState("");
   const [birth, setBirth] = useState("");
+  // busca de pacientes já cadastrados: a secretária digita o nome (ou o WhatsApp) e escolhe da lista
+  const [lookup, setLookup] = useState<{ field: "name" | "phone"; q: string } | null>(null);
+  const [hits, setHits] = useState<PatientHit[]>([]);
+  const [picked, setPicked] = useState<PatientHit | null>(null);
+  useEffect(() => {
+    if (!lookup || lookup.q.trim().length < 2) { setHits([]); return; }
+    let alive = true;
+    const t = setTimeout(() => searchPatients(lookup.q).then((r) => alive && setHits(r)).catch(() => alive && setHits([])), 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [lookup]);
+  function pick(h: PatientHit) {
+    const d = h.phone.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+    setName(h.patient);
+    setPhone(d.length >= 10 ? `${d.slice(0, 2)} ${d.slice(2, -4)}-${d.slice(-4)}` : h.phone);
+    setResponsible(h.responsible ?? (h.contact && h.contact.toLowerCase() !== h.patient.toLowerCase() ? h.contact : ""));
+    setBirth(h.birth ?? "");
+    if (h.insurance) setInsurance(h.insurance);
+    setPicked(h); setLookup(null); setHits([]);
+  }
+  function clearPicked() { setPicked(null); setName(""); setPhone(""); setResponsible(""); setBirth(""); setInsurance(""); }
+  const fmtBirth = (b: string | null) => (b ? b.split("-").reverse().join("/") : "");
+  const suggest = (f: "name" | "phone") =>
+    lookup?.field === f && hits.length > 0 && (
+      <ul role="listbox" className="absolute left-0 right-0 top-full z-10 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lg">
+        <li className="px-3 pb-1 pt-0.5 text-[11px] uppercase tracking-wide text-muted">Pacientes já cadastrados</li>
+        {hits.map((h) => (
+          <li key={h.key + h.leadId}>
+            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(h)} className="w-full px-3 py-2 text-left text-sm hover:bg-brand-soft">
+              <span className="font-medium text-ink">{h.patient}</span>
+              {h.birth && <span className="text-xs text-muted"> · nasc. {fmtBirth(h.birth)}</span>}
+              <span className="block text-xs text-muted">
+                {h.phone.replace(/^55/, "")}
+                {(h.responsible || (h.contact && h.contact.toLowerCase() !== h.patient.toLowerCase())) && ` · resp.: ${h.responsible ?? h.contact}`}
+                {h.insurance && ` · ${h.insurance}`}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
   const [prof, setProf] = useState(defaultProf && profs.some((p) => p.key === defaultProf) ? defaultProf : profs[0]?.key ?? "");
   const kid = /pediatr/i.test(profs.find((p) => p.key === prof)?.specialty ?? ""); // pediatria: criança + responsável
   const [date, setDate] = useState("");
@@ -48,7 +88,7 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
       const skip = r.skipped?.length ? ` Puladas: ${r.skipped.join(", ")}.` : "";
       setMsg({ ok: true, text: `${base}${r.newClient ? " e novo cliente cadastrado" : ""}!${skip}` });
       router.refresh();
-      setTimeout(() => { setOpen(false); setWeeks(1); setMsg(null); setName(""); setPhone(""); setInsurance(""); setDate(""); setTime(""); }, r.skipped?.length ? 4500 : 1400);
+      setTimeout(() => { setOpen(false); setWeeks(1); setMsg(null); setName(""); setPhone(""); setInsurance(""); setResponsible(""); setBirth(""); setPicked(null); setDate(""); setTime(""); }, r.skipped?.length ? 4500 : 1400);
     });
   }
 
@@ -65,8 +105,17 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
               <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink" aria-label="Fechar">✕</button>
             </div>
             {kid && <p className="rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand">Pediatria: a paciente é a criança. Cadastre também o responsável, que é o contato do WhatsApp.</p>}
-            <label className="block text-xs text-muted">{kid ? "Nome completo da criança (paciente)" : "Nome do paciente"}
-              <input value={name} onChange={(e) => setName(e.target.value)} required className={`${field} mt-1`} />
+            {picked ? (
+              <div className="flex items-center gap-2 rounded-lg border border-line bg-ok-soft px-3 py-2 text-xs text-green-800">
+                <span>Paciente já cadastrado: dados preenchidos. Confira e ajuste se precisar.</span>
+                <button type="button" onClick={clearPicked} className="ml-auto shrink-0 underline-offset-2 hover:underline">Outro paciente</button>
+              </div>
+            ) : (
+              <p className="text-xs text-muted">Comece a digitar o nome ou o WhatsApp: pacientes já cadastrados aparecem para escolher.</p>
+            )}
+            <label className="relative block text-xs text-muted">{kid ? "Nome completo da criança (paciente)" : "Nome do paciente"}
+              <input value={name} onChange={(e) => { setName(e.target.value); setPicked(null); setLookup({ field: "name", q: e.target.value }); }} onBlur={() => setTimeout(() => setLookup(null), 150)} onKeyDown={(e) => e.key === "Escape" && setLookup(null)} required autoComplete="off" className={`${field} mt-1`} />
+              {suggest("name")}
             </label>
             {kid && (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -79,8 +128,9 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
               </div>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs text-muted">{kid ? "WhatsApp do responsável (com DDD)" : "WhatsApp (com DDD)"}
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} required inputMode="tel" placeholder="88 99999-0000" className={`${field} mt-1`} />
+              <label className="relative block text-xs text-muted">{kid ? "WhatsApp do responsável (com DDD)" : "WhatsApp (com DDD)"}
+                <input value={phone} onChange={(e) => { setPhone(e.target.value); if (!picked) setLookup({ field: "phone", q: e.target.value }); }} onBlur={() => setTimeout(() => setLookup(null), 150)} onKeyDown={(e) => e.key === "Escape" && setLookup(null)} required inputMode="tel" autoComplete="off" placeholder="88 99999-0000" className={`${field} mt-1`} />
+                {suggest("phone")}
               </label>
               <label className="block text-xs text-muted">Convênio (opcional)
                 <input value={insurance} onChange={(e) => setInsurance(e.target.value)} placeholder="particular, Unimed…" className={`${field} mt-1`} />
