@@ -8,7 +8,7 @@ import type { AppointmentWithLead } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 function Row({ a, marker }: { a: AppointmentWithLead; marker: boolean }) {
-  const who = a.leads?.patient_name ?? a.leads?.name ?? a.leads?.phone ?? "—";
+  const who = a.patient_name ?? a.leads?.patient_name ?? a.leads?.name ?? a.leads?.phone ?? "—";
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <div className="min-w-[180px] flex-1">
