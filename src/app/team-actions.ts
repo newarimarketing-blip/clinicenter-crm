@@ -174,3 +174,45 @@ export async function removeWaitlistEntry(id: string) {
   await admin().from("waitlist").update({ status: "cancelado", offered_starts_at: null }).eq("id", id);
   revalidatePath("/agenda");
 }
+
+/* ---------- Busca de pacientes já cadastrados (preenche o Agendar consulta) ---------- */
+export type PatientHit = { key: string; patient: string; birth: string | null; phone: string; contact: string | null; responsible: string | null; insurance: string | null; leadId: string };
+
+type LeadRow = { id: string; phone: string; name: string | null; patient_name: string | null; responsible_name?: string | null; insurance: string | null };
+
+export async function searchPatients(q: string): Promise<PatientHit[]> {
+  if (isDemo || !(await loggedIn())) return [];
+  const text = q.replace(/[%,()]/g, " ").replace(/\s+/g, " ").trim();
+  const digits = q.replace(/\D/g, "");
+  if (text.length < 2 && digits.length < 4) return [];
+  const db = admin();
+  const hit = (l: LeadRow, patient: string, birth: string | null, key: string): PatientHit => ({
+    key, patient, birth, phone: l.phone, contact: l.name, responsible: l.responsible_name ?? null, insurance: l.insurance, leadId: l.id,
+  });
+  const out: PatientHit[] = [];
+  const seen = new Set<string>();
+  const push = (h: PatientHit) => { const k = `${h.leadId}|${h.patient.toLowerCase()}`; if (!seen.has(k)) { seen.add(k); out.push(h); } };
+
+  if (digits.length >= 4) {
+    // pelo número: todos os pacientes daquele WhatsApp
+    const { data: leads } = await db.from("leads").select("*").ilike("phone", `%${digits.slice(-9)}%`).limit(6);
+    for (const l of (leads ?? []) as LeadRow[]) {
+      const { data: pts } = await db.from("patients").select("id,name,birth_date").eq("lead_id", l.id).order("created_at");
+      if (pts?.length) for (const p of pts) push(hit(l, p.name as string, (p.birth_date as string) ?? null, p.id as string));
+      else if (l.patient_name || l.name) push(hit(l, (l.patient_name || l.name) as string, null, l.id));
+    }
+  }
+  if (text.length >= 2 && !/^\d+$/.test(text)) {
+    const like = `%${text.split(" ").join("%")}%`;
+    const { data: pts, error } = await db.from("patients").select("id,name,birth_date,leads(*)").ilike("name", like).order("created_at", { ascending: false }).limit(8);
+    if (!error) for (const p of (pts ?? []) as unknown as { id: string; name: string; birth_date: string | null; leads: LeadRow | null }[]) if (p.leads) push(hit(p.leads, p.name, p.birth_date, p.id));
+    // contatos sem paciente cadastrado ainda, ou busca pelo nome do responsável/contato
+    const { data: leads } = await db.from("leads").select("*").or(`name.ilike.${like},patient_name.ilike.${like},responsible_name.ilike.${like}`).order("updated_at", { ascending: false }).limit(6);
+    for (const l of (leads ?? []) as LeadRow[]) {
+      const { data: pts } = await db.from("patients").select("id,name,birth_date").eq("lead_id", l.id).order("created_at");
+      if (pts?.length) for (const p of pts) push(hit(l, p.name as string, (p.birth_date as string) ?? null, p.id as string));
+      else push(hit(l, (l.patient_name || l.name || l.phone) as string, null, l.id));
+    }
+  }
+  return out.slice(0, 8);
+}
