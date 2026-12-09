@@ -14,7 +14,7 @@ export function RescheduleButton({ appt, profs, compact = false }: { appt: { id:
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [prof, setProf] = useState(profs.some((p) => p.key === appt.profKey) ? appt.profKey : profs[0]?.key ?? "");
-  const [date, setDate] = useState(ymdLocal(appt.startsAt));
+  const [date, setDate] = useState(() => { const d = ymdLocal(appt.startsAt), t = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); return d < t ? t : d; });
   const [time, setTime] = useState("");
   const [notify, setNotify] = useState(true);
   const [slots, setSlots] = useState<SlotOption[] | null>(null);
@@ -80,7 +80,7 @@ export function RescheduleButton({ appt, profs, compact = false }: { appt: { id:
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold">Remarcar consulta</h2>
-                <p className="text-sm text-muted"><span className="font-medium text-ink">{appt.patient}</span> · hoje marcada para {whenLabel(appt.startsAt)}</p>
+                <p className="text-sm text-muted"><span className="font-medium text-ink">{appt.patient}</span> · marcada para {whenLabel(appt.startsAt)}</p>
               </div>
               <button type="button" onClick={close} className="text-muted hover:text-ink" aria-label="Fechar">✕</button>
             </div>
