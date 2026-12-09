@@ -6,6 +6,7 @@ import { DEMO_APPOINTMENTS } from "@/lib/demo";
 import { timeHM } from "@/lib/format";
 import type { AppointmentWithLead } from "@/lib/types";
 import { ScheduleDialog } from "@/components/ScheduleDialog";
+import { RescheduleButton } from "@/components/RescheduleButton";
 import { WaitlistRemove } from "@/components/WaitlistRemove";
 import { BlockForm } from "@/components/BlockForm";
 import { Icon } from "@/components/Icon";
@@ -28,7 +29,7 @@ const PALETTE = [
   "bg-indigo-100 text-indigo-900 border-indigo-300",
 ];
 
-type Item = { id: string; start: number; end: number; prof: string; title: string; status: string; confirmed: boolean; leadId?: string; source: "sistema" | "google" };
+type Item = { id: string; start: number; end: number; prof: string; title: string; status: string; confirmed: boolean; leadId?: string; source: "sistema" | "google"; startsAt?: string };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -37,6 +38,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
   const offset = Math.max(-26, Math.min(52, Number(sem) || 0));
   const cfg = await getClinicSettings();
   const profs = cfg.professionalsAll;
+  const activeProfs = profs.filter((p) => p.active).map((p) => ({ key: p.key, name: p.name, specialty: p.specialty }));
   const selected = profs.find((p) => p.key === profParam);
 
   // semana (segunda a domingo) no relógio de Fortaleza
@@ -67,7 +69,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
     .map((a) => ({
       id: a.id, start: +new Date(a.starts_at), end: +new Date(a.ends_at), prof: a.calendar_hint,
       title: a.patient_name ?? a.leads?.patient_name ?? a.leads?.name ?? a.leads?.phone ?? "Paciente",
-      status: a.status, confirmed: !!a.confirmed_at, leadId: a.leads?.id, source: "sistema" as const,
+      status: a.status, confirmed: !!a.confirmed_at, leadId: a.leads?.id, source: "sistema" as const, startsAt: a.starts_at,
     }));
 
   // agenda real do Google (inclui o que a equipe marcou à mão); evita duplicar o que o sistema já criou
@@ -179,7 +181,17 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
                     </>
                   );
                   const cls = `block rounded-md border px-2 py-1 text-xs ${color(i.prof)}`;
-                  return <li key={i.id}>{i.leadId ? <Link href={`/clientes/${i.leadId}`} className={cls}>{inner}</Link> : <div className={cls}>{inner}</div>}</li>;
+                  const canMove = i.source === "sistema" && i.status === "agendado" && i.startsAt;
+                  return (
+                    <li key={i.id} className="relative">
+                      {i.leadId ? <Link href={`/clientes/${i.leadId}`} className={cls}>{inner}</Link> : <div className={cls}>{inner}</div>}
+                      {canMove && (
+                        <div className={`-mt-1 rounded-b-md border border-t-0 px-2 pb-1 pt-1.5 ${color(i.prof)}`}>
+                          <RescheduleButton compact appt={{ id: i.id, patient: i.title, profKey: i.prof, startsAt: i.startsAt! }} profs={activeProfs} />
+                        </div>
+                      )}
+                    </li>
+                  );
                 })}
               </ul>
             </section>
