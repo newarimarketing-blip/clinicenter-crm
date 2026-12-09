@@ -9,6 +9,7 @@ import { initials, phoneFmt, relTime } from "@/lib/format";
 import { addPatient, removePatient, updateClient } from "@/app/clientes-actions";
 import { listPatients, type Patient } from "@/lib/patients";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
+import { RescheduleButton } from "@/components/RescheduleButton";
 import type { Appointment } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -149,7 +150,10 @@ export default async function Cliente({ params, searchParams }: { params: Promis
                 {appts.map((a) => (
                   <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <span>{when(a.starts_at)} · {a.patient_name && <span className="font-medium">{a.patient_name} · </span>}<span className="text-muted">{a.professional}</span></span>
+                    <span className="flex items-center gap-2">
+                    {a.status === "agendado" && <RescheduleButton appt={{ id: a.id, patient: a.patient_name ?? lead.patient_name ?? lead.name ?? "Paciente", profKey: a.calendar_hint, startsAt: a.starts_at }} profs={cfg.professionals.map((p) => ({ key: p.key, name: p.name, specialty: p.specialty }))} />}
                     <span className={`chip ${a.status === "compareceu" ? "bg-emerald-200 text-emerald-900" : a.status === "agendado" ? "bg-ok-soft text-green-800" : a.status === "faltou" ? "bg-bad-soft text-bad" : "bg-slate-100 text-slate-700"}`}>{STATUS[a.status] ?? a.status}{a.status === "agendado" && upcoming[0]?.id === a.id ? " · próxima" : ""}</span>
+                    </span>
                   </li>
                 ))}
               </ul>
