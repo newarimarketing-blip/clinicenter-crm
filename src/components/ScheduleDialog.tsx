@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { RECORRENCIAS, dataDaSerie, type Recorrencia } from "@/lib/recorrencia";
 import { bookAppointment, searchPatients, slotsForDay, type PatientHit, type SlotOption } from "@/app/team-actions";
 
 type Prof = { key: string; name: string; specialty: string };
@@ -60,7 +61,8 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
   const [date, setDate] = useState("");
   const [slots, setSlots] = useState<SlotOption[] | null>(null);
   const [time, setTime] = useState("");
-  const [weeks, setWeeks] = useState(1);
+  const [weeks, setWeeks] = useState(1); // quantidade de consultas da série (1 = consulta única)
+  const [every, setEvery] = useState<Recorrencia>("semanal");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [pending, start] = useTransition();
@@ -82,13 +84,13 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
     e.preventDefault();
     setMsg(null);
     start(async () => {
-      const r = await bookAppointment({ name, phone, profKey: prof, date, time, insurance, weeks, responsible: kid ? responsible : undefined, birthDate: kid ? birth : undefined });
+      const r = await bookAppointment({ name, phone, profKey: prof, date, time, insurance, weeks, every, responsible: kid ? responsible : undefined, birthDate: kid ? birth : undefined });
       if (!r.ok) return setMsg({ ok: false, text: r.error ?? "Não foi possível agendar." });
-      const base = (r.created ?? 1) > 1 ? `${r.created} consultas semanais agendadas` : "Consulta agendada";
+      const base = (r.created ?? 1) > 1 ? `${r.created} consultas ${RECORRENCIAS.find((x) => x.value === every)?.plural ?? ""} agendadas` : "Consulta agendada";
       const skip = r.skipped?.length ? ` Puladas: ${r.skipped.join(", ")}.` : "";
       setMsg({ ok: true, text: `${base}${r.newClient ? " e novo cliente cadastrado" : ""}!${skip}` });
       router.refresh();
-      setTimeout(() => { setOpen(false); setWeeks(1); setMsg(null); setName(""); setPhone(""); setInsurance(""); setResponsible(""); setBirth(""); setPicked(null); setDate(""); setTime(""); }, r.skipped?.length ? 4500 : 1400);
+      setTimeout(() => { setOpen(false); setWeeks(1); setEvery("semanal"); setMsg(null); setName(""); setPhone(""); setInsurance(""); setResponsible(""); setBirth(""); setPicked(null); setDate(""); setTime(""); }, r.skipped?.length ? 4500 : 1400);
     });
   }
 
@@ -147,12 +149,28 @@ export function ScheduleDialog({ profs, defaultProf }: { profs: Prof[]; defaultP
             <label className="block text-xs text-muted">Horário
         <input type="time" step={300} value={time} onChange={(e) => setTime(e.target.value)} required className={`${field} mt-1`} />
       </label>
-      <label className="block text-xs text-muted">Repetição
-        <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className={`${field} mt-1`}>
-          <option value={1}>Consulta única</option>
-          {[4, 8, 12, 16, 24, 52].map((n) => <option key={n} value={n}>Toda semana, no mesmo dia e horário — {n} consultas</option>)}
-        </select>
-      </label>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-xs text-muted">Repetição
+          <select value={weeks > 1 ? every : "unica"} onChange={(e) => { const v = e.target.value; if (v === "unica") setWeeks(1); else { setEvery(v as Recorrencia); if (weeks < 2) setWeeks(v === "mensal" || v === "4semanas" ? 6 : 4); } }} className={`${field} mt-1`}>
+            <option value="unica">Consulta única</option>
+            {RECORRENCIAS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </select>
+        </label>
+        {weeks > 1 && (
+          <label className="block text-xs text-muted">Quantidade de consultas
+            <select value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} className={`${field} mt-1`}>
+              {[2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 36, 52].map((n) => <option key={n} value={n}>{n} consultas</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      {weeks > 1 && date && (
+        <p className="rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand">
+          Datas: {Array.from({ length: Math.min(weeks, 6) }, (_, k) => dataDaSerie(date, k, every).split("-").reverse().slice(0, 2).join("/")).join(", ")}
+          {weeks > 6 ? ` … até ${dataDaSerie(date, weeks - 1, every).split("-").reverse().join("/")}` : ""}
+          {time ? `, sempre às ${time}` : ""}. Se algum dia não tiver vaga, ele é pulado e avisamos.
+        </p>
+      )}
       {date && (
         <div>
           <div className="mb-1 text-xs text-muted">Horários livres (toque para preencher)</div>
