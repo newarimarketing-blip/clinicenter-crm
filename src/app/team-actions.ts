@@ -8,6 +8,7 @@ import { getClinicSettings } from "@/lib/clinic-settings";
 import { activeAppointment, createAppointment, freeSlots, resolveSlot } from "@/lib/agenda";
 import { logEvent, updateLead, upsertLead } from "@/lib/leads";
 import { closeWaitlist } from "@/lib/waitlist";
+import { dataDaSerie, isRecorrencia, type Recorrencia } from "@/lib/recorrencia";
 
 /* ---------- Equipe: criar usuário com senha, editar permissão/senha, excluir ---------- */
 
@@ -109,7 +110,7 @@ const normPhone = (v: string) => {
 const hmLocal = (iso: string) => new Date(+new Date(iso) - 3 * 3600e3).toISOString().slice(11, 16); // relógio de Fortaleza (UTC-3)
 
 /** Cria a consulta (banco + Google Calendar). Exige data e hora; se o cliente ainda não existe, cadastra. */
-export async function bookAppointment(input: { name: string; phone: string; profKey: string; date: string; time: string; insurance?: string; weeks?: number; responsible?: string; birthDate?: string }): Promise<{ ok: boolean; error?: string; newClient?: boolean; leadId?: string; created?: number; skipped?: string[] }> {
+export async function bookAppointment(input: { name: string; phone: string; profKey: string; date: string; time: string; insurance?: string; weeks?: number; every?: string; responsible?: string; birthDate?: string }): Promise<{ ok: boolean; error?: string; newClient?: boolean; leadId?: string; created?: number; skipped?: string[] }> {
   const user = await loggedIn();
   if (!user) return { ok: false, error: isDemo ? "Modo demonstração: nada é salvo." : "Sessão expirada. Entre de novo." };
   const name = input.name.trim();
@@ -124,8 +125,10 @@ export async function bookAppointment(input: { name: string; phone: string; prof
   const { needsGuardian } = await import("@/lib/patients");
   if (needsGuardian(p.specialty) && responsible.length < 3) return { ok: false, error: "Pediatria: informe o nome do responsável pela criança." };
   try {
-    const weeks = Math.min(Math.max(Math.floor(input.weeks ?? 1), 1), 52); // consultas fixas semanais: total de semanas, contando a primeira
-    const dateAt = (k: number) => new Date(+new Date(`${input.date}T12:00:00Z`) + k * 7 * 86400e3).toISOString().slice(0, 10);
+    // consultas fixas: total de consultas da série (contando a primeira) e o tipo de recorrência
+    const weeks = Math.min(Math.max(Math.floor(input.weeks ?? 1), 1), 52);
+    const every: Recorrencia = isRecorrencia(input.every) ? input.every : "semanal";
+    const dateAt = (k: number) => dataDaSerie(input.date, k, every);
     const pickSlot = async (date: string) => (await freeSlots(p, { date }, 100)).find((s) => hmLocal(s.startTime) === input.time) ?? null;
     const first = await pickSlot(input.date);
     if (!first) {
@@ -149,7 +152,7 @@ export async function bookAppointment(input: { name: string; phone: string; prof
       try {
         const appt = await createAppointment({ leadId: lead.id, patient: name, phone, p, slot, by: user.email ?? "equipe", responsible: responsible || null, birthDate: input.birthDate || null });
         created++;
-        await logEvent(lead.id, "appointment_created", { id: appt.id, starts_at: slot.startTime, professional: p.name, by: user.email ?? "equipe", new_client: k === 0 && !existingLead, recurring: weeks > 1 });
+        await logEvent(lead.id, "appointment_created", { id: appt.id, starts_at: slot.startTime, professional: p.name, by: user.email ?? "equipe", new_client: k === 0 && !existingLead, recurring: weeks > 1 ? every : false });
       } catch {
         skipped.push(`${fmt} (erro ao criar)`);
       }
