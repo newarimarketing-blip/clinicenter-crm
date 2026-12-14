@@ -10,6 +10,7 @@ import { admin } from "@/lib/supabase-admin";
 import { DOW_SHORT, getClinicSettings, invalidateClinicSettings, parseInsurance, parseWindows, slugKey } from "@/lib/clinic-settings";
 import { calendarErrorText, checkCalendarAccess, createProfessionalCalendar, serviceAccountEmail } from "@/lib/agenda";
 import { currentMe } from "@/lib/roles";
+import { sendMetaEvent } from "@/lib/tracking";
 import { CLINIC, type Stage } from "@/lib/clinic-config";
 
 async function requireUser() {
@@ -105,6 +106,7 @@ export async function markAttendance(appointmentId: string, result: Attendance) 
   const stage: Stage = result === "compareceu" ? "compareceu" : result === "faltou" ? "perdido" : "agendado";
   await ctx.db.from("leads").update({ stage, lost_reason: result === "faltou" ? "faltou" : null }).eq("id", appt.lead_id);
   await admin().from("lead_events").insert({ lead_id: appt.lead_id, type: "attendance_marked", data: { result, appointment_id: appointmentId, by: ctx.user.email ?? "equipe" } });
+  if (result === "compareceu") await sendMetaEvent(appt.lead_id, "Comparecimento", { eventId: `Comparecimento-${appointmentId}` }).catch(() => {});
   revalidatePath("/consultas");
   revalidatePath("/funil");
   revalidatePath("/");
