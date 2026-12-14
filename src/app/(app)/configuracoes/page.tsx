@@ -9,10 +9,14 @@ import { SavingOverlay } from "@/components/SavingOverlay";
 import { DoneDialog } from "@/components/DoneDialog";
 import { createCalendarFor, linkCalendarFor, createProfessional, deleteProfessional, deleteService, restoreDefaults, saveInsurance, saveService, updateProfessional } from "@/app/actions";
 import { createTeamUser, deleteTeamUser, updateTeamUser } from "@/app/team-actions";
+import { saveMetaPixel, testMetaPixel } from "@/app/rastreamento-actions";
+import { metaStatus } from "@/lib/tracking";
 
 export const dynamic = "force-dynamic";
 
 const OK: Record<string, string> = {
+  "pixel-salvo": "Pixel salvo. Os próximos leads, agendamentos e comparecimentos já serão enviados para a Meta.",
+  "pixel-teste": "Evento de teste aceito pela Meta. Confira em Gerenciador de Eventos → Eventos de teste.",
   insurance: "Convênios salvos.",
   professionals: "Especialista salvo. Os próximos horários oferecidos já seguem a nova grade.",
   "prof-removido": "Especialista removido da lista.",
@@ -64,7 +68,7 @@ function ScheduleFields({ p, disabled }: { p?: ProfessionalRow; disabled?: boole
 export default async function Configuracoes({ searchParams }: { searchParams: Promise<{ ok?: string; erro?: string; aviso?: string; aba?: string; nome?: string; prof?: string; agenda?: string; novo?: string }> }) {
   const { ok, erro, aviso, aba: abaQ, nome, prof: profQ, agenda, novo } = await searchParams;
   const [cfg, me, team] = await Promise.all([getClinicSettings(), currentMe(), listTeam()]);
-  const TABS = [{ id: "especialistas", label: "Especialistas" }, { id: "servicos", label: "Serviços e valores" }, { id: "convenios", label: "Convênios" }, ...(me.role === "gestor" ? [{ id: "equipe", label: "Equipe e acessos" }] : []), { id: "whatsapp", label: "WhatsApp" }];
+  const TABS = [{ id: "especialistas", label: "Especialistas" }, { id: "servicos", label: "Serviços e valores" }, { id: "convenios", label: "Convênios" }, ...(me.role === "gestor" ? [{ id: "equipe", label: "Equipe e acessos" }] : []), { id: "whatsapp", label: "WhatsApp" }, ...(me.role === "gestor" ? [{ id: "rastreamento", label: "Pixel e rastreamento" }] : [])];
   const aba = TABS.some((t) => t.id === abaQ) ? abaQ! : "especialistas";
   const edit = me.role === "gestor";
   const tablesOk = cfg.tables.professionals && cfg.tables.services;
@@ -347,6 +351,8 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
         </section>
       )}
 
+      {aba === "rastreamento" && me.role === "gestor" && <PixelSection />}
+
       {aba === "whatsapp" && (
         <section className="max-w-3xl space-y-4">
           <p className="text-sm text-muted">Conecte o número da clínica à Marcelia. Ao gerar o QR Code, o sistema também aponta o webhook da Evolution para este portal.</p>
@@ -355,5 +361,70 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
         </section>
       )}
     </div>
+  );
+}
+
+const EVENT_LABEL: Record<string, string> = { Lead: "Lead (1º contato)", Schedule: "Agendou", Comparecimento: "Compareceu" };
+
+async function PixelSection() {
+  const st = await metaStatus().catch(() => null);
+  const field = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm";
+  if (!st || st.missingTable) return <p className="rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn">A tabela de integrações ainda não existe no Supabase (migração 015).</p>;
+  const on = !!st.pixelId && !!st.tokenTail;
+  return (
+    <section className="grid max-w-5xl gap-4 lg:grid-cols-[1.1fr_1fr]">
+      <div className="card space-y-4 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold">Pixel da Meta (API de Conversões)</h2>
+            <p className="mt-1 text-sm text-muted">Cada etapa do funil vira um evento no Pixel da Clinicenter: <b>Lead</b> no 1º contato pelo WhatsApp, <b>Schedule</b> quando a consulta é marcada (pela Marcelia ou pela equipe) e <b>Comparecimento</b> quando a recepção dá baixa. Assim as campanhas otimizam para quem agenda e comparece, não só para quem chama.</p>
+          </div>
+          <span className={`chip shrink-0 ${on && st.enabled ? "bg-ok-soft text-green-800" : "bg-slate-100 text-slate-700"}`}>{on ? (st.enabled ? "Ativo" : "Pausado") : "Não configurado"}</span>
+        </div>
+        <form action={saveMetaPixel} className="space-y-3">
+          <label className="block text-xs text-muted">ID do Pixel (conjunto de dados)
+            <input name="pixelId" defaultValue={st.pixelId} inputMode="numeric" placeholder="ex.: 1234567890123456" required className={`${field} mt-1`} />
+          </label>
+          <label className="block text-xs text-muted">Token de acesso da API de Conversões
+            <input name="token" type="password" autoComplete="off" placeholder={st.tokenTail ? `salvo (termina em ${st.tokenTail}): deixe em branco para manter` : "cole aqui o token gerado no Gerenciador de Eventos"} className={`${field} mt-1`} />
+          </label>
+          <label className="block text-xs text-muted">Código de teste (opcional)
+            <input name="testCode" defaultValue={st.testCode} placeholder="ex.: TEST12345: só enquanto estiver testando" className={`${field} mt-1`} />
+          </label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" defaultChecked={st.enabled} className="h-4 w-4 accent-brand" /> Enviar eventos para a Meta</label>
+          <div className="flex flex-wrap gap-2">
+            <SubmitButton className="btn btn-primary" pendingText="Salvando…">Salvar</SubmitButton>
+            {on && <button formAction={testMetaPixel} formNoValidate className="btn">Enviar evento de teste</button>}
+          </div>
+        </form>
+        <details className="rounded-lg border border-line p-3 text-sm">
+          <summary className="cursor-pointer font-medium">Onde encontro o ID e o token?</summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted">
+            <li>Abra o Gerenciador de Eventos da Meta (business.facebook.com/events_manager) e escolha o Pixel da Clinicenter.</li>
+            <li>O ID do Pixel aparece logo abaixo do nome dele.</li>
+            <li>Em Configurações → API de Conversões → “Gerar token de acesso”. Copie e cole acima.</li>
+            <li>Para testar: aba “Eventos de teste”, copie o código (TEST…), cole aqui, clique em “Enviar evento de teste” e veja o evento chegar. Depois apague o código.</li>
+          </ol>
+        </details>
+      </div>
+      <div className="card space-y-3 p-5">
+        <h2 className="text-sm font-semibold">Envios recentes</h2>
+        <p className="text-xs text-muted">Últimos 30 dias: <b className="text-ink">{st.sent30}</b> aceitos pela Meta{st.failed30 ? <> · <b className="text-bad">{st.failed30}</b> recusados</> : null}</p>
+        {st.recent.length === 0 ? <p className="text-sm text-muted">Nenhum evento enviado ainda.</p> : (
+          <ul className="divide-y divide-line text-sm">
+            {st.recent.map((e, i) => (
+              <li key={i} className="py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate"><span className="font-medium">{EVENT_LABEL[e.event] ?? e.event}</span> · <span className="text-muted">{e.who}</span>{e.test ? <span className="text-muted"> · teste</span> : null}</span>
+                  <span className={`chip shrink-0 ${e.ok ? "bg-ok-soft text-green-800" : "bg-bad-soft text-bad"}`}>{e.ok ? "enviado" : "recusado"}</span>
+                </div>
+                <div className="text-xs text-muted">{new Date(e.at).toLocaleString("pt-BR", { timeZone: "America/Fortaleza", dateStyle: "short", timeStyle: "short" })}{e.error ? ` · ${e.error}` : ""}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-muted">A origem de cada lead (anúncio, Instagram, orgânico) aparece na conversa, na ficha do cliente e em Relatórios → Origem dos leads.</p>
+      </div>
+    </section>
   );
 }
