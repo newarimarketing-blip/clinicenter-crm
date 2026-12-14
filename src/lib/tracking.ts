@@ -53,7 +53,7 @@ export function detectAttribution(d: any, text: string): Attribution {
 export async function saveAttribution(lead: Lead, a: Attribution): Promise<void> {
   const l = lead as Lead & { first_touch_at?: string | null };
   const isAd = a.source === "meta_ads";
-  if (l.first_touch_at && !isAd) return;
+  if ((l.first_touch_at || lead.source) && !isAd) return; // já tem origem (inclusive "cadastro manual"): só um anúncio substitui
   if (l.first_touch_at && isAd && (lead as any).ad_id && (lead as any).ad_id === a.ad_id) return;
   const patch: Record<string, unknown> = { source: a.source, ...(l.first_touch_at ? {} : { first_touch_at: new Date().toISOString() }) };
   if (isAd) Object.assign(patch, { ad_id: a.ad_id ?? null, ad_title: a.ad_title ?? null, ad_source_url: a.ad_source_url ?? null, ad_platform: a.ad_platform ?? null, ctwa_clid: a.ctwa_clid ?? null });

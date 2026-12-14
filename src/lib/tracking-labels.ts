@@ -9,6 +9,7 @@ export const ORIGIN_LABEL: Record<string, string> = {
   site: "Site",
   indicacao: "Indicação",
   organico: "Direto / orgânico",
+  "cadastro manual": "Cadastro manual (recepção)",
   sem_rastreio: "Não identificada (antes do rastreio)",
 };
 
