@@ -10,6 +10,7 @@ import { addPatient, removePatient, updateClient } from "@/app/clientes-actions"
 import { listPatients, type Patient } from "@/lib/patients";
 import { ConfirmSubmit } from "@/components/ConfirmSubmit";
 import { RescheduleButton } from "@/components/RescheduleButton";
+import { OriginChip } from "@/components/OriginChip";
 import type { Appointment } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +72,7 @@ export default async function Cliente({ params, searchParams }: { params: Promis
             <span>{phoneFmt(lead.phone)}</span>
             <StageChip stage={lead.stage} />
             <SpecialtyChip s={lead.specialty} />
+            <OriginChip lead={lead} full />
             {lead.insurance && <span className="chip bg-slate-100 text-slate-700">{lead.insurance}</span>}
             {lead.responsible_name && <span className="chip bg-brand-soft text-brand">Responsável: {lead.responsible_name}</span>}
           </div>

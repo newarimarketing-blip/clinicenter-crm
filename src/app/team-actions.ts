@@ -8,6 +8,7 @@ import { getClinicSettings } from "@/lib/clinic-settings";
 import { activeAppointment, createAppointment, freeSlots, resolveSlot } from "@/lib/agenda";
 import { logEvent, updateLead, upsertLead } from "@/lib/leads";
 import { closeWaitlist } from "@/lib/waitlist";
+import { sendMetaEvent } from "@/lib/tracking";
 import { dataDaSerie, isRecorrencia, type Recorrencia } from "@/lib/recorrencia";
 
 /* ---------- Equipe: criar usuário com senha, editar permissão/senha, excluir ---------- */
@@ -152,6 +153,7 @@ export async function bookAppointment(input: { name: string; phone: string; prof
       try {
         const appt = await createAppointment({ leadId: lead.id, patient: name, phone, p, slot, by: user.email ?? "equipe", responsible: responsible || null, birthDate: input.birthDate || null });
         created++;
+        if (k === 0) await sendMetaEvent(lead.id, "Schedule", { eventId: `Schedule-${appt.id}`, custom: { profissional: p.name, especialidade: p.specialty, por: "equipe" } }).catch(() => {});
         await logEvent(lead.id, "appointment_created", { id: appt.id, starts_at: slot.startTime, professional: p.name, by: user.email ?? "equipe", new_client: k === 0 && !existingLead, recurring: weeks > 1 ? every : false });
       } catch {
         skipped.push(`${fmt} (erro ao criar)`);

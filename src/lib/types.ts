@@ -17,6 +17,13 @@ export type Lead = {
   intent: string | null;
   lost_reason: string | null;
   source: string | null;
+  /** origem por anúncio "clique para o WhatsApp" (migração 015) */
+  ad_id?: string | null;
+  ad_title?: string | null;
+  ad_source_url?: string | null;
+  ad_platform?: string | null;
+  ctwa_clid?: string | null;
+  first_touch_at?: string | null;
   ai_paused_until: string | null;
   last_message_at: string | null;
   last_inbound_at: string | null;

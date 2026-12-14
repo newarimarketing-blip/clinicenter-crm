@@ -5,6 +5,7 @@ import { describeImage, transcribe } from "./llm";
 import { runAgent } from "./agent";
 import { CLINIC } from "./clinic-config";
 import { sleep } from "./time";
+import { detectAttribution, saveAttribution, sendMetaEvent } from "./tracking";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -71,6 +72,14 @@ export async function processWebhook(body: any) {
   const lead = await upsertLead(phone, d.pushName);
   const { text, media } = await resolveContent(d);
   if (!text.trim()) return console.log("webhook ignorado: sem texto", d.messageType);
+
+  // rastreamento: origem do lead (anúncio/Instagram/orgânico) e evento "Lead" no Pixel da Meta (lead novo, uma vez)
+  try {
+    await saveAttribution(lead, detectAttribution(d, text));
+    if (Date.now() - +new Date(lead.created_at) < 24 * 3600e3) await sendMetaEvent(lead.id, "Lead", { once: true });
+  } catch (e) {
+    console.error("rastreamento", e);
+  }
 
   // idempotência: o Evolution pode reenviar o mesmo webhook
   const { data: inserted } = await db
