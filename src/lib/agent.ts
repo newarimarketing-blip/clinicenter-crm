@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { sendMetaEvent } from "./tracking";
 import { z } from "zod";
 import { admin } from "./supabase-admin";
 import { anthropic, MODEL_AGENT, type ChatTurn } from "./llm";
@@ -202,6 +203,7 @@ async function runTool(name: string, rawArgs: string, ctx: Ctx): Promise<unknown
       ctx.lead = await updateLead(ctx.lead, { patient_name: patient, email: args.email ?? ctx.lead.email, specialty: p.specialty, stage: "agendado", score: 100 });
       await logEvent(ctx.lead.id, "appointment_created", { id: appt.id, starts_at: slot.startTime, professional: p.name });
       await closeWaitlist(ctx.lead.id, p.key, "agendado").catch(() => {}); // saiu da fila: conseguiu horário
+      await sendMetaEvent(ctx.lead.id, "Schedule", { eventId: `Schedule-${appt.id}`, custom: { profissional: p.name, especialidade: p.specialty, por: "marcelia" } }).catch(() => {});
       await alertTeam(`✅ Consulta agendada\n${patient} — ${p.name}\n${slot.label}\nwa.me/${ctx.lead.phone}`);
       return { ok: true, profissional: p.name, horario: slot.label };
     }
