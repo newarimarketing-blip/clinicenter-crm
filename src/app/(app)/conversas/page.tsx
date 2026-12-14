@@ -5,6 +5,7 @@ import { Tabs } from "@/components/Tabs";
 import { ScriptPanel } from "@/components/ScriptPanel";
 import { Thread } from "@/components/Thread";
 import { SpecialtyChip, StageChip } from "@/components/ui";
+import { OriginChip } from "@/components/OriginChip";
 import { initials, isPaused, phoneFmt, relTime } from "@/lib/format";
 import { sendHumanMessage, setAiPaused } from "@/app/actions";
 import { pendingLeads } from "@/lib/health";
@@ -64,6 +65,7 @@ export default async function Conversas({ searchParams }: { searchParams: Promis
               </div>
               <div className="mt-1 flex flex-wrap gap-1">
                 <SpecialtyChip s={l.specialty} />
+                {l.source === "meta_ads" && <OriginChip lead={l} />}
                 {pendingIds.has(l.id) && <span className="chip bg-bad-soft text-bad">sem resposta</span>}
                 {isPaused(l.ai_paused_until) && <span className="chip bg-warn-soft text-warn">com a equipe</span>}
               </div>
@@ -82,6 +84,7 @@ export default async function Conversas({ searchParams }: { searchParams: Promis
               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                 <StageChip stage={current.stage} />
                 <SpecialtyChip s={current.specialty} />
+                <OriginChip lead={current} full />
                 {current.insurance && <span className="chip bg-slate-100 text-slate-700">{current.insurance}</span>}
                 {current.score != null && <span className="chip bg-slate-100 text-slate-700">score {current.score}</span>}
               </div>
